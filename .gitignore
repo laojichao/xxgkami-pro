@@ -1,0 +1,19 @@
+# dependencies / build output
+node_modules/
+dist/
+backend-go/data/
+backend-go/uploads/
+backend-go/backups/
+backend-go/logs/
+backend-go/keys/
+backend-go/.env
+backend-go/xxgkami
+backend-go/xxgkami.exe
+*.log
+.DS_Store
+Thumbs.db
+_reference/
+
+backend-go/xxgkami-*
+xxgkami-dist*.tar.gz
+backend-go/*.tar.gz
