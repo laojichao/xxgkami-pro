@@ -2,7 +2,7 @@
   <div class="system-info-container">
     <div class="page-header">
       <h2>系统信息</h2>
-      <p class="subtitle">查看系统版本、作者信息及版权声明</p>
+      <p class="subtitle">查看系统版本及版权声明</p>
     </div>
 
     <div class="info-content">
@@ -24,30 +24,6 @@
           <el-descriptions-item label="开发语言">Go 1.25 + Vue 3</el-descriptions-item>
           <el-descriptions-item label="官方网站">
             <a href="https://www.xxgkami.com" target="_blank" class="link">www.xxgkami.com</a>
-          </el-descriptions-item>
-        </el-descriptions>
-      </el-card>
-
-      <el-card class="info-card">
-        <template #header>
-          <div class="card-header">
-            <span>开发团队</span>
-          </div>
-        </template>
-        <el-descriptions :column="1" border>
-          <el-descriptions-item label="作者">小小怪</el-descriptions-item>
-          <el-descriptions-item label="联系邮箱">xxgyyds@vip.qq.com</el-descriptions-item>
-          <el-descriptions-item label="QQ群组">
-            <a href="https://qm.qq.com/cgi-bin/qm/qr?k=5q7h3tdOC-fXyszk3kGCJxIImDW_hVBP&jump_from=webapi&authKey=n7o2H5vcTCkRNpnTbOSU9BxI4jP3WKv9Qytmfk2I2Y+zP28lb614xqvd3+qETV8x" target="_blank" class="link">1050160397 (点击加入)</a>
-          </el-descriptions-item>
-          <el-descriptions-item label="Gitee">
-            <a href="https://gitee.com/xiaoxiaoguai-yyds/xxgkami-pro" target="_blank" class="link">https://gitee.com/xiaoxiaoguai-yyds/xxgkami-pro</a>
-          </el-descriptions-item>
-          <el-descriptions-item label="GitHub">
-            <a href="https://github.com/xiaoxiaoguai-yyds/xxgkami-pro" target="_blank" class="link">https://github.com/xiaoxiaoguai-yyds/xxgkami-pro</a>
-          </el-descriptions-item>
-          <el-descriptions-item label="AtomGit">
-            <a href="https://atomgit.com/xiaoxiaoguai-yyds/xxgkami-pro" target="_blank" class="link">https://atomgit.com/xiaoxiaoguai-yyds/xxgkami-pro</a>
           </el-descriptions-item>
         </el-descriptions>
       </el-card>
@@ -151,7 +127,7 @@
             <el-card>
               <h4>v1.0.1 版本更新</h4>
               <p>1. 完善管理员账号密码加密逻辑，数据库存储由明文全面升级为 BCrypt 加密</p>
-              <p>2. 新增系统信息页面，支持查看版本信息及开发团队</p>
+              <p>2. 新增系统信息页面，支持查看版本信息</p>
               <p>3. 新增在线检查更新功能，提供国内/海外一键更新脚本</p>
               <p>4. 优化前端导航栏布局，提升用户体验</p>
             </el-card>
