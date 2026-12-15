@@ -405,7 +405,6 @@
                 <h4>资源</h4>
                 <ul>
                   <li><a href="https://xiaoxiaoguai-yyds.github.io/xxgkami.github.io/docx.html" target="_blank">官方文档</a></li>
-                  <li><a href="https://github.com/xiaoxiaoguai-yyds/xxgkami" target="_blank">开源代码</a></li>
                   <li><a :href="`mailto:${contactEmail}?subject=${encodeURIComponent(siteTitle + ' 技术支持')}`" target="_blank">技术支持</a></li>
                 </ul>
               </div>

@@ -232,6 +232,8 @@ kubectl apply -f deployment/k8s.yaml
 
 ---
 
-## 📄 License
+## 版权声明
 
-MIT（与原项目一致）。
+本项目版权归原作者「小小怪」所有。
+
+© 2025 小小怪. All Rights Reserved.

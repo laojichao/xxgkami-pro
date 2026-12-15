@@ -2,7 +2,7 @@
   <div class="system-info-container">
     <div class="page-header">
       <h2>系统信息</h2>
-      <p class="subtitle">查看系统版本、作者信息及开源协议</p>
+      <p class="subtitle">查看系统版本、作者信息及版权声明</p>
     </div>
 
     <div class="info-content">
@@ -55,30 +55,12 @@
       <el-card class="info-card">
         <template #header>
           <div class="card-header">
-            <span>开源协议</span>
+            <span>版权声明</span>
           </div>
         </template>
-        <div class="license-content">
-          <p>本系统遵循 Apache-2.0 开源协议。</p>
-          <p>您可以免费使用、修改和分发本软件，但必须保留原作者的版权声明。</p>
-        </div>
-      </el-card>
-
-      <!-- 赞助模块 -->
-      <el-card class="info-card sponsor-card">
-        <template #header>
-          <div class="card-header">
-            <span>赞助开源</span>
-          </div>
-        </template>
-        <div class="sponsor-content">
-          <img src="../assets/aifadian.svg" alt="爱发电" class="sponsor-logo">
-          <p>如果觉得本项目对您有帮助，欢迎赞助支持作者持续开发！</p>
-          <a href="https://ifdian.net/a/xxgyyds" target="_blank" class="sponsor-btn">
-            <el-button type="primary" size="large" color="#946ce6" :dark="false">
-              前往爱发电赞助
-            </el-button>
-          </a>
+        <div class="copyright-content">
+          <p>&copy; {{ copyrightText }}</p>
+          <p>本项目版权归原作者「小小怪」所有，请保留此版权声明。</p>
         </div>
       </el-card>
     </div>
@@ -169,7 +151,7 @@
             <el-card>
               <h4>v1.0.1 版本更新</h4>
               <p>1. 完善管理员账号密码加密逻辑，数据库存储由明文全面升级为 BCrypt 加密</p>
-              <p>2. 新增系统信息页面，支持查看版本信息、开源协议及开发团队</p>
+              <p>2. 新增系统信息页面，支持查看版本信息及开发团队</p>
               <p>3. 新增在线检查更新功能，提供国内/海外一键更新脚本</p>
               <p>4. 优化前端导航栏布局，提升用户体验</p>
             </el-card>
@@ -228,6 +210,7 @@ import { copyToClipboard } from '../utils/clipboard.js'
 
 const currentVersion = 'v2.0.0'
 const systemName = ref('XXG 卡密验证系统')
+const copyrightText = ref('小小怪卡密系统 - All Rights Reserved')
 const checking = ref(false)
 const showUpdateDialog = ref(false)
 const updateInfo = ref(null)
@@ -237,6 +220,7 @@ onMounted(async () => {
     const res = await fetch('/api/settings/all')
     const data = await res.json()
     if (data?.data?.site_title) systemName.value = data.data.site_title
+    if (data?.data?.copyright_text) copyrightText.value = data.data.copyright_text
   } catch (e) { /* ignore */ }
 })
 
@@ -306,70 +290,7 @@ const goToRepo = () => {
   font-size: 14px;
 }
 
-.sponsor-card {
-  border-color: #946ce6;
-}
-
-.sponsor-content {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 20px 0;
-  gap: 15px;
-}
-
-.sponsor-logo {
-  width: 80px;
-  height: 80px;
-  margin-bottom: 10px;
-}
-
-.sponsor-btn {
-  text-decoration: none;
-}
-
-.info-content {
-  display: grid;
-  gap: 20px;
-  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-  margin-bottom: 24px;
-}
-
-.timeline-section {
-  margin-top: 24px;
-}
-
-.timeline-section h4 {
-  margin: 0 0 10px;
-  color: #303133;
-}
-
-.timeline-section p {
-  margin: 0 0 5px;
-  color: #606266;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.info-card {
-  height: 100%;
-}
-
-.card-header {
-  font-weight: bold;
-}
-
-.link {
-  color: #409EFF;
-  text-decoration: none;
-}
-
-.link:hover {
-  text-decoration: underline;
-}
-
-.license-content {
+.copyright-content {
   color: #606266;
   line-height: 1.6;
 }

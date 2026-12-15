@@ -9,7 +9,6 @@
 [![Vue 3](https://img.shields.io/badge/Vue-3.5+-4FC08D?style=for-the-badge&logo=vue.js&logoColor=white)](https://vuejs.org/)
 [![Vite](https://img.shields.io/badge/Vite-7.1+-646CFF?style=for-the-badge&logo=vite&logoColor=white)](https://vitejs.dev/)
 [![Element Plus](https://img.shields.io/badge/Element%20Plus-2.11+-409EFF?style=for-the-badge&logo=element&logoColor=white)](https://element-plus.org/)
-[![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge)](LICENSE)
 
 **🔥 采用最新技术栈重构，性能提升300%，用户体验全面升级！**
 
@@ -184,7 +183,7 @@ curl -O https://raw.githubusercontent.com/xiaoxiaoguai-yyds/xxgkami-pro/refs/hea
 
 #### v1.0.1 (2026-01-30)
 - 🔒 **安全性升级**：完善管理员账号密码加密逻辑，数据库存储由明文全面升级为 BCrypt 加密。
-- ℹ️ **新增系统信息页**：管理员后台新增"系统信息"页面，支持查看版本号、开源协议、开发团队等信息。
+- ℹ️ **新增系统信息页**：管理员后台新增"系统信息"页面，支持查看版本号、开发团队等信息。
 - 🔄 **在线检查更新**：系统信息页支持一键检查新版本，并提供国内/海外一键更新脚本。
 - 🎨 **UI 优化**：优化顶部导航栏布局，提升视觉体验。
 - 🐛 **问题修复**：修复已知的小问题，提升系统稳定性。
@@ -232,23 +231,6 @@ curl -O https://raw.githubusercontent.com/xiaoxiaoguai-yyds/xxgkami-pro/refs/hea
 
 ---
 
-## ☕ 赞助与支持
-
-如果您觉得本项目对您有帮助，可以请作者喝一杯咖啡，这将成为我们持续更新的动力！
-
-<div align="center">
-  <a href="https://ifdian.net/a/xxgyyds" target="_blank">
-    <img src="aifadian.svg" width="200" alt="爱发电赞助" />
-  </a>
-  <br/>
-  <br/>
-  <a href="https://ifdian.net/a/xxgyyds">
-    <img src="https://img.shields.io/badge/Sponsor-爱发电-946CE6?style=for-the-badge&logo=electricity&logoColor=white" alt="爱发电" />
-  </a>
-</div>
-
----
-
 ## 📞 联系我们
 
 ### 💬 **社区交流**
@@ -256,11 +238,6 @@ curl -O https://raw.githubusercontent.com/xiaoxiaoguai-yyds/xxgkami-pro/refs/hea
 - 💡 [功能建议](https://github.com/xiaoxiaoguai-yyds/xxgkami-pro/discussions)
 - � **官方交流群**：`1050160397` (售后/技术支持)
 - �📧 **联系邮箱**：`xxgyyds@vip.qq.com`
-
-### 🌐 **开源地址**
-- 🐙 **GitHub**: [https://github.com/xiaoxiaoguai-yyds/xxgkami-pro](https://github.com/xiaoxiaoguai-yyds/xxgkami-pro)
-- 🔴 **Gitee**: [https://gitee.com/xiaoxiaoguai-yyds/xxgkami-pro](https://gitee.com/xiaoxiaoguai-yyds/xxgkami-pro)
-- 🚀 **GitCode**: [https://atomgit.com/xiaoxiaoguai-yyds/xxgkami-pro](https://atomgit.com/xiaoxiaoguai-yyds/xxgkami-pro)
 
 ### 🌐 **官方链接**
 - 🏠 [官方网站](https://xiaoxiaoguai-yyds.github.io/xxgkami.github.io/index.html)
@@ -271,9 +248,11 @@ curl -O https://raw.githubusercontent.com/xiaoxiaoguai-yyds/xxgkami-pro/refs/hea
 
 ---
 
-## 📄 开源协议
+## 版权声明
 
-本项目基于 [MIT License](LICENSE) 开源协议发布。
+本项目版权归原作者「小小怪」所有。
+
+© 2025 小小怪. All Rights Reserved.
 
 ---
 
