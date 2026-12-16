@@ -34,6 +34,7 @@ CREATE TABLE `admins`  (
   `email` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
   `role` varchar(32) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NOT NULL DEFAULT 'super_admin',
   `tenant_id` bigint NOT NULL DEFAULT 1,
+  `token_version` int NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `username`(`username` ASC) USING BTREE,
   INDEX `idx_admins_tenant_id`(`tenant_id` ASC) USING BTREE
@@ -523,6 +524,7 @@ CREATE TABLE `users`  (
   `tenant_id` bigint NOT NULL DEFAULT 1,
   `totp_secret` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci NULL DEFAULT NULL,
   `totp_enabled` tinyint(1) NOT NULL DEFAULT 0,
+  `token_version` int NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `username`(`username` ASC) USING BTREE,
   UNIQUE INDEX `email`(`email` ASC) USING BTREE,

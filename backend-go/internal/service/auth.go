@@ -53,11 +53,11 @@ func (a *AuthService) LoginAdmin(username, password, totpCode, ip string) (map[s
 			return nil, NewAppError(400, "验证码错误")
 		}
 	}
-	access, err := a.Core.JWT.AccessToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID})
+	access, err := a.Core.JWT.AccessToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID, "ver": admin.TokenVersion})
 	if err != nil {
 		return nil, err
 	}
-	refresh, err := a.Core.JWT.RefreshToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID})
+	refresh, err := a.Core.JWT.RefreshToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID, "ver": admin.TokenVersion})
 	if err != nil {
 		return nil, err
 	}
@@ -85,11 +85,11 @@ func (a *AuthService) LoginUser(username, password, ip, userAgent string) (map[s
 			a.Core.DB.Model(&user).Update("password", hash)
 		}
 	}
-	access, err := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	access, err := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	if err != nil {
 		return nil, err
 	}
-	refresh, err := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	refresh, err := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	if err != nil {
 		return nil, err
 	}
@@ -143,11 +143,14 @@ func (a *AuthService) Refresh(refreshToken string) (map[string]any, error) {
 		if err := a.Core.DB.Where("username = ? AND refresh_token = ?", subject, refreshToken).First(&admin).Error; err != nil {
 			return nil, NewAppError(401, "刷新令牌无效或已过期")
 		}
-		token, err := a.Core.JWT.AccessToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID})
+		if util.ClaimInt(claims, "ver") != admin.TokenVersion {
+			return nil, NewAppError(401, "登录状态已失效，请重新登录")
+		}
+		token, err := a.Core.JWT.AccessToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID, "ver": admin.TokenVersion})
 		if err != nil {
 			return nil, err
 		}
-		newRefresh, err := a.Core.JWT.RefreshToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID})
+		newRefresh, err := a.Core.JWT.RefreshToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID, "ver": admin.TokenVersion})
 		if err != nil {
 			return nil, err
 		}
@@ -168,11 +171,14 @@ func (a *AuthService) Refresh(refreshToken string) (map[string]any, error) {
 	if err := a.Core.DB.Where("username = ? AND refresh_token = ? AND status = 1", subject, refreshToken).First(&user).Error; err != nil {
 		return nil, NewAppError(401, "刷新令牌无效或已过期")
 	}
-	token, err := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if util.ClaimInt(claims, "ver") != user.TokenVersion {
+		return nil, NewAppError(401, "登录状态已失效，请重新登录")
+	}
+	token, err := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	if err != nil {
 		return nil, err
 	}
-	newRefresh, err := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	newRefresh, err := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	if err != nil {
 		return nil, err
 	}
@@ -226,13 +232,19 @@ func (a *AuthService) Refresh(refreshToken string) (map[string]any, error) {
 
 func (a *AuthService) Logout(id uint, role string) error {
 	if role == "admin" {
-		return a.Core.DB.Model(&model.Admin{}).Where("id = ?", id).Updates(map[string]any{"access_token": "", "refresh_token": ""}).Error
+		return a.Core.DB.Model(&model.Admin{}).Where("id = ?", id).Updates(map[string]any{
+			"access_token": "", "refresh_token": "",
+			"token_version": gorm.Expr("token_version + 1"),
+		}).Error
 	}
 	return a.Core.DB.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("user_id = ?", id).Delete(&model.UserSession{}).Error; err != nil {
 			return err
 		}
-		return tx.Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{"access_token": "", "refresh_token": ""}).Error
+		return tx.Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{
+			"access_token": "", "refresh_token": "",
+			"token_version": gorm.Expr("token_version + 1"),
+		}).Error
 	})
 }
 
@@ -274,6 +286,9 @@ func (a *AuthService) UpdateAdmin(id uint, username, password, email string) err
 			return err
 		}
 		updates["password"] = hash
+		updates["token_version"] = gorm.Expr("token_version + 1")
+		updates["access_token"] = ""
+		updates["refresh_token"] = ""
 	}
 	return a.Core.DB.Model(&admin).Updates(updates).Error
 }
@@ -476,8 +491,8 @@ func (a *AuthService) RegisterBind(req model.RegisterBindRequest, ip string) (ma
 	}
 	a.Core.DB.Create(&model.SocialUser{UserID: user.ID, SocialUID: socialUID, SocialType: socialType, CreateTime: now})
 	a.assignFirstAPIKey(user.ID)
-	access, _ := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
-	refresh, _ := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	access, _ := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
+	refresh, _ := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	a.Core.DB.Model(&user).Updates(map[string]any{"access_token": access, "refresh_token": refresh,
 		"last_login_time": now, "last_login_ip": ip, "login_count": 1})
 	return map[string]any{"token": access, "refreshToken": refresh, "userInfo": map[string]any{
@@ -534,7 +549,12 @@ func (a *AuthService) ResetPassword(req model.ResetPasswordRequest) error {
 	if err := a.Core.DB.Where("username = ? AND email = ?", req.Username, req.Email).First(&user).Error; err != nil {
 		return NewAppError(400, "用户不存在")
 	}
-	a.Core.DB.Model(&user).Update("password", hash)
+	a.Core.DB.Model(&user).Updates(map[string]any{
+		"password":      hash,
+		"token_version": gorm.Expr("token_version + 1"),
+		"access_token":  "",
+		"refresh_token": "",
+	})
 	a.Core.DB.Where("email = ? AND type = ?", req.Email, "reset_password").Delete(&model.VerificationCode{})
 	return nil
 }

@@ -536,6 +536,9 @@
               <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip />
               <el-table-column prop="createTime" label="时间" width="170" />
             </el-table>
+            <div v-if="walletTxTotal > walletTransactions.length" class="table-tip">
+              共 {{ walletTxTotal }} 条，仅显示最近 {{ walletTransactions.length }} 条
+            </div>
           </el-card>
 
           <el-card v-if="rechargeEnabled" class="page-card" style="margin-top: 20px;" shadow="never">
@@ -1085,6 +1088,7 @@ export default {
     const balanceEnabled = ref(false)
     const wallet = reactive({ balanceCents: 0, balance: '0.00' })
     const walletTransactions = ref([])
+    const walletTxTotal = ref(0)
     const walletLoading = ref(false)
     const rechargeEnabled = ref(false)
     const rechargeDialogVisible = ref(false)
@@ -1116,6 +1120,7 @@ export default {
             typeText: getWalletTxTypeText(tx.type),
             createTime: formatDateTime(tx.createTime)
           }))
+          walletTxTotal.value = Number(res.data.total || res.data.items?.length || 0)
         }
       } catch (e) {
         console.error('Failed to fetch wallet transactions', e)
@@ -1720,6 +1725,7 @@ export default {
         balanceEnabled,
         wallet,
         walletTransactions,
+        walletTxTotal,
         walletLoading,
         fetchWallet,
         fetchWalletTransactions,
@@ -2125,5 +2131,12 @@ export default {
   color: #909399;
   text-align: center;
   padding: 20px;
+}
+
+.table-tip {
+  margin-top: 12px;
+  color: #909399;
+  font-size: 13px;
+  text-align: right;
 }
 </style>

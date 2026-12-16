@@ -165,11 +165,11 @@ func (s *OAuthService) HandleCallback(providerType, code, state, ip, userAgent s
 	if user.Status != 1 {
 		return nil, NewAppError(403, "用户已被禁用")
 	}
-	access, err := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	access, err := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	if err != nil {
 		return nil, err
 	}
-	refresh, err := s.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	refresh, err := s.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	if err != nil {
 		return nil, err
 	}

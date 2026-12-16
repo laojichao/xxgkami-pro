@@ -1331,10 +1331,6 @@ const resetForm = () => {
   height: 20px;
 }
 
-.modal-body {
-  padding: 1.5rem;
-}
-
 .modal-body p {
   margin: 0 0 0.5rem 0;
   color: #4b5563;

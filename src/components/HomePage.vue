@@ -861,46 +861,6 @@ const scrollToFeatures = () => {
   animation: pulseGlow 4s ease-in-out infinite;
 }
 
-.floating-cards {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
-
-.card {
-  position: absolute;
-  background: white;
-  border: 1px solid #e5e7eb;
-  border-radius: 4px;
-  padding: 1.25rem;
-  width: 260px;
-  box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  transition: all 0.2s ease;
-}
-
-.card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
-  border-color: #d1d5db;
-}
-
-.card-1 {
-  top: 5%;
-  left: 2%;
-  z-index: 2;
-}
-
-.card-2 {
-  top: 60%;
-  right: 2%;
-  z-index: 3;
-}
-
-.card-3 {
-  bottom: 5%;
-  left: 2%;
-  z-index: 1;
-}
 
 
 
@@ -1362,10 +1322,6 @@ const scrollToFeatures = () => {
     order: -1;
   }
 
-  .card-3 {
-    display: none;
-  }
-  
   .hero-actions {
     justify-content: center;
   }
@@ -1444,16 +1400,6 @@ const scrollToFeatures = () => {
 
   .hero-visual {
     height: auto;
-  }
-
-  .card {
-    width: 200px;
-    padding: 1rem;
-  }
-
-  .card-2 {
-    top: auto;
-    bottom: 4%;
   }
 }
 

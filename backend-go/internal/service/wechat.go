@@ -174,11 +174,11 @@ func (s *WeChatService) Login(code string) (map[string]any, error) {
 }
 
 func (s *WeChatService) loginResult(user *model.User) (map[string]any, error) {
-	access, err := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	access, err := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	if err != nil {
 		return nil, fmt.Errorf("生成访问令牌失败: %w", err)
 	}
-	refresh, err := s.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	refresh, err := s.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID, "ver": user.TokenVersion})
 	if err != nil {
 		return nil, fmt.Errorf("生成刷新令牌失败: %w", err)
 	}

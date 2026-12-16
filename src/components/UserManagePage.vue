@@ -395,8 +395,9 @@ const openAdjustModal = (user) => {
 }
 
 const submitAdjust = async () => {
-  if (!adjustForm.amountYuan || Number(adjustForm.amountYuan) <= 0) {
-    alert('请输入大于0的金额')
+  const amountCents = Math.round(Number(adjustForm.amountYuan) * 100)
+  if (!Number.isFinite(amountCents) || amountCents <= 0) {
+    alert('请输入大于0.01元的金额')
     return
   }
   if (!adjustForm.reason.trim()) {
@@ -406,7 +407,7 @@ const submitAdjust = async () => {
   adjustLoading.value = true
   try {
     const res = await adminWalletApi.adjust(adjustForm.userId, {
-      amountCents: Math.round(Number(adjustForm.amountYuan) * 100),
+      amountCents,
       direction: adjustForm.direction,
       reason: adjustForm.reason.trim(),
       requestId: adjustForm.requestId

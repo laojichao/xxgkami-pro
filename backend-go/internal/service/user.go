@@ -80,7 +80,12 @@ func (s *UserService) ChangePassword(userID uint, oldPassword, newPassword strin
 	if err != nil {
 		return err
 	}
-	return s.Core.DB.Model(&user).Update("password", hash).Error
+	return s.Core.DB.Model(&user).Updates(map[string]any{
+		"password":      hash,
+		"token_version": gorm.Expr("token_version + 1"),
+		"access_token":  "",
+		"refresh_token": "",
+	}).Error
 }
 
 func (s *UserService) SocialBindings(userID uint) []model.SocialUser {
@@ -256,6 +261,14 @@ func (s *UserService) UpdateUser(id uint, req model.AdminUserRequest) error {
 			return NewAppError(400, "密码不符合要求")
 		}
 		updates["password"] = hash
+		updates["token_version"] = gorm.Expr("token_version + 1")
+		updates["access_token"] = ""
+		updates["refresh_token"] = ""
+	}
+	if req.Status != nil && *req.Status != 1 {
+		updates["token_version"] = gorm.Expr("token_version + 1")
+		updates["access_token"] = ""
+		updates["refresh_token"] = ""
 	}
 	return s.Core.DB.Model(&user).Updates(updates).Error
 }
@@ -296,5 +309,11 @@ func (s *UserService) UpdateStatus(id uint, status int) error {
 	if status != 0 && status != 1 {
 		return NewAppError(400, "用户状态不正确")
 	}
-	return s.Core.DB.Model(&model.User{}).Where("id = ?", id).Update("status", status).Error
+	updates := map[string]any{"status": status}
+	if status != 1 {
+		updates["token_version"] = gorm.Expr("token_version + 1")
+		updates["access_token"] = ""
+		updates["refresh_token"] = ""
+	}
+	return s.Core.DB.Model(&model.User{}).Where("id = ?", id).Updates(updates).Error
 }

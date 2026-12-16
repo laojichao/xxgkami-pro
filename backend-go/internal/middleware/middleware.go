@@ -71,6 +71,56 @@ func OptionalAuth(core *service.Core) gin.HandlerFunc {
 	}
 }
 
+// SessionVersion rejects access tokens whose token_version no longer matches
+// the database row. Logout, password changes and account disabling bump the
+// version, so stateless JWTs can be revoked immediately instead of remaining
+// usable until their expiration.
+func SessionVersion(core *service.Core) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		raw, ok := c.Get("claims")
+		if !ok {
+			c.Next()
+			return
+		}
+		claims, ok := raw.(util.JWTClaims)
+		if !ok {
+			c.Next()
+			return
+		}
+		id := util.ClaimInt(claims, "id")
+		role := util.ClaimString(claims, "role")
+		if id <= 0 {
+			c.Next()
+			return
+		}
+		var version int
+		switch role {
+		case "admin":
+			var admin model.Admin
+			if err := core.DB.Select("token_version").Where("id = ?", id).First(&admin).Error; err != nil {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "登录状态已失效，请重新登录"})
+				return
+			}
+			version = admin.TokenVersion
+		case "user":
+			var user model.User
+			if err := core.DB.Select("token_version", "status").Where("id = ?", id).First(&user).Error; err != nil || user.Status != 1 {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "登录状态已失效，请重新登录"})
+				return
+			}
+			version = user.TokenVersion
+		default:
+			c.Next()
+			return
+		}
+		if util.ClaimInt(claims, "ver") != version {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "message": "登录状态已失效，请重新登录"})
+			return
+		}
+		c.Next()
+	}
+}
+
 // RequireRole rejects requests without a valid access token of the given role.
 func RequireRole(core *service.Core, roles ...string) gin.HandlerFunc {
 	allowed := make(map[string]bool, len(roles))

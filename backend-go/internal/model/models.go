@@ -16,6 +16,7 @@ type Admin struct {
 	RefreshToken string     `gorm:"column:refresh_token;size:512" json:"-"`
 	TotpSecret   string     `gorm:"column:totp_secret;size:255" json:"-"`
 	TotpEnabled  bool       `gorm:"column:totp_enabled;default:false" json:"totpEnabled"`
+	TokenVersion int        `gorm:"column:token_version;default:0" json:"-"`
 }
 
 func (Admin) TableName() string { return "admins" }
@@ -42,6 +43,7 @@ type User struct {
 	RefreshToken  string         `gorm:"column:refresh_token;size:512" json:"-"`
 	TotpSecret    string         `gorm:"column:totp_secret;size:255" json:"-"`
 	TotpEnabled   bool           `gorm:"column:totp_enabled;default:false" json:"totpEnabled"`
+	TokenVersion  int            `gorm:"column:token_version;default:0" json:"-"`
 }
 
 func (User) TableName() string { return "users" }
