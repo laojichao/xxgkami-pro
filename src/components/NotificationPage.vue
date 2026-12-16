@@ -30,13 +30,13 @@
             <input type="password" v-model="emailSettings.senderPassword" placeholder="请输入邮箱密码或授权码" />
           </div>
           <div class="setting-item">
-            <label class="switch-label">
+            <div class="switch-label">
               <span>启用SSL加密</span>
               <label class="switch">
                 <input type="checkbox" v-model="emailSettings.enableSSL" />
                 <span class="slider"></span>
               </label>
-            </label>
+            </div>
           </div>
           <div class="setting-item">
             <label>发送者名称</label>
@@ -53,31 +53,31 @@
         </div>
         <div class="settings-grid">
           <div class="setting-item">
-            <label class="switch-label">
+            <div class="switch-label">
               <span>用户注册通知</span>
               <label class="switch">
                 <input type="checkbox" v-model="notificationTypes.userRegistration" />
                 <span class="slider"></span>
               </label>
-            </label>
+            </div>
           </div>
           <div class="setting-item">
-            <label class="switch-label">
+            <div class="switch-label">
               <span>订单创建通知</span>
               <label class="switch">
                 <input type="checkbox" v-model="notificationTypes.orderCreated" />
                 <span class="slider"></span>
               </label>
-            </label>
+            </div>
           </div>
           <div class="setting-item">
-            <label class="switch-label">
+            <div class="switch-label">
               <span>卡密使用通知</span>
               <label class="switch">
                 <input type="checkbox" v-model="notificationTypes.keyUsed" />
                 <span class="slider"></span>
               </label>
-            </label>
+            </div>
           </div>
         </div>
       </div>
@@ -303,18 +303,10 @@ const sendTestEmail = async () => {
   
   try {
     loading.value = true
-    
-    // 提取当前设置用于测试
-    const currentSettings = {
-      smtp_server: emailSettings.smtpServer,
-      smtp_port: emailSettings.smtpPort.toString(),
-      smtp_email: emailSettings.senderEmail,
-      smtp_password: emailSettings.senderPassword,
-      smtp_ssl: emailSettings.enableSSL.toString(),
-      sender_name: emailSettings.senderName
-    }
 
-    await settingsApi.sendTestEmail(testEmail.value, currentSettings)
+    // 测试邮件始终使用已保存的 SMTP 配置，请求体只传收件地址，
+    // 避免客户端覆盖服务端 SMTP 设置。
+    await settingsApi.sendTestEmail(testEmail.value)
     showToast(`测试邮件已发送到 ${testEmail.value}`, 'success')
   } catch (error) {
     console.error('发送测试邮件失败:', error)
@@ -338,7 +330,7 @@ onMounted(() => {
 }
 
 .notification-header {
-  text-align: center;
+  text-align: left;
   margin-bottom: 2rem;
   color: #333;
 }
@@ -382,7 +374,7 @@ onMounted(() => {
 }
 
 .section-title h3 {
-  font-size: 1.5rem;
+  font-size: 1.1rem;
   color: #2c3e50;
   margin: 0;
   font-weight: 600;
@@ -426,6 +418,8 @@ onMounted(() => {
 }
 
 .setting-item input, .setting-item select, .template-item textarea {
+  width: 100%;
+  box-sizing: border-box;
   padding: 0.75rem;
   border: 1px solid #dcdfe6;
   border-radius: 6px;
@@ -501,24 +495,25 @@ input:checked + .slider:before {
 }
 
 .btn-primary, .btn-secondary {
-  padding: 0.75rem 1.5rem;
+  padding: 0.5rem 1rem;
   border: none;
   border-radius: 6px;
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: 0.875rem;
+  font-weight: 500;
   cursor: pointer;
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
 }
 
 .btn-primary {
-  background: #667eea;
+  background: #2563eb;
   color: white;
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: #5a6fd6;
+  background: #1d4ed8;
 }
 
 .btn-primary:disabled {

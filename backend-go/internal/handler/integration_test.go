@@ -34,7 +34,8 @@ func newTestApp(t *testing.T) *testApp {
 		JWTIssuer: "test", AccessTTLMin: 60, RefreshTTLMin: 10080,
 		UploadDir: filepath.Join(dir, "uploads"), BackupDir: filepath.Join(dir, "backups"),
 		LogDir: filepath.Join(dir, "logs"), KeyDir: filepath.Join(dir, "keys"),
-		SiteURL: "http://localhost:5173", RunMigrations: true, Seed: true, GinMode: gin.TestMode,
+		SiteURL: "http://localhost:5173", RunMigrations: true, Seed: true,
+		SeedAdminPassword: "admin123", GinMode: gin.TestMode,
 	}
 	db, err := store.Init(cfg)
 	if err != nil {
@@ -100,6 +101,28 @@ func adminToken(t *testing.T, a *testApp) string {
 	return token
 }
 
+func userToken(t *testing.T, a *testApp, username string) string {
+	t.Helper()
+	hash, err := util.HashPassword("{{SECRET_2yjs7xiu}}")
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	user := model.User{Username: username, Email: username + "@example.com", Password: hash, Status: 1}
+	if err := a.core.DB.Create(&user).Error; err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	w := a.request("POST", "/api/auth/user/login", "", map[string]any{"username": username, "password": "{{SECRET_2yjs7xiu}}"})
+	if w.Code != 200 {
+		t.Fatalf("user login status=%d body=%s", w.Code, w.Body.String())
+	}
+	data, _ := parseJSON(t, w)["data"].(map[string]any)
+	token, _ := data["token"].(string)
+	if token == "" {
+		t.Fatalf("no user token: %s", w.Body.String())
+	}
+	return token
+}
+
 func TestHealthAndSettings(t *testing.T) {
 	a := newTestApp(t)
 	if w := a.request("GET", "/api/health", "", nil); w.Code != 200 {
@@ -110,6 +133,37 @@ func TestHealthAndSettings(t *testing.T) {
 	data := out["data"].(map[string]any)
 	if data["site_title"] != "小小怪卡密验证系统" {
 		t.Fatalf("unexpected settings: %v", data["site_title"])
+	}
+}
+
+func TestPublicSettingsHidesSecrets(t *testing.T) {
+	a := newTestApp(t)
+	if err := a.core.DB.Model(&model.Setting{}).Where("name = ?", "epay_key").Update("value", "secret-epay-key").Error; err != nil {
+		t.Fatalf("set epay key: %v", err)
+	}
+	if err := a.core.DB.Create(&model.Setting{Name: "bind_token:1", Value: "secret-bind-token"}).Error; err != nil {
+		t.Fatalf("set bind token: %v", err)
+	}
+
+	w := a.request("GET", "/api/settings/all", "", nil)
+	data := parseJSON(t, w)["data"].(map[string]any)
+	for _, key := range []string{"epay_key", "smtp_password", "oauth_appkey", "wechat_secret", "ai_api_key", "bind_token:1"} {
+		if _, exists := data[key]; exists {
+			t.Fatalf("public settings leaked %s: %v", key, data[key])
+		}
+	}
+	if title, _ := data["site_title"].(string); title == "" {
+		t.Fatalf("public settings lost site_title")
+	}
+
+	token := adminToken(t, a)
+	w = a.request("GET", "/api/settings/all", token, nil)
+	data = parseJSON(t, w)["data"].(map[string]any)
+	if data["epay_key"] != "secret-epay-key" {
+		t.Fatalf("admin settings should include editable secrets: %v", data["epay_key"])
+	}
+	if _, exists := data["bind_token:1"]; exists {
+		t.Fatalf("bind tokens must never be returned in bulk")
 	}
 }
 
@@ -134,8 +188,8 @@ func TestCreateAndUseTimeCard(t *testing.T) {
 	if err := a.core.DB.Order("id desc").First(&card).Error; err != nil {
 		t.Fatalf("query card: %v", err)
 	}
-	if len(card.CardKey) != 16 || card.EncryptionType != "sha1" {
-		t.Fatalf("unexpected standard card: %+v", card)
+	if len(card.CardKey) != 32 || card.EncryptionType != "sha1" {
+		t.Fatalf("unexpected standard card (want 32-hex 128-bit key): %+v", card)
 	}
 	w = a.request("POST", "/api/cards/use", "", map[string]any{"card_key": card.CardKey, "device_id": "device-1", "machine_code": "machine-1"})
 	if w.Code != 200 {
@@ -196,16 +250,34 @@ func TestAdvancedCardRoundTrip(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("create=%d %s", w.Code, w.Body.String())
 	}
+	out := parseJSON(t, w)
+	generated := out["data"].([]any)
+	if len(generated) != 1 {
+		t.Fatalf("unexpected create response: %v", out)
+	}
+	fullKey, _ := generated[0].(map[string]any)["card_key"].(string)
+	if len(splitDollar(fullKey)) != 3 {
+		t.Fatalf("create response must return the full one-time key: %q", fullKey)
+	}
 	var card model.Card
 	a.core.DB.Order("id desc").First(&card)
-	if card.EncryptionType != "advanced" || len(splitDollar(card.CardKey)) != 3 {
-		t.Fatalf("unexpected advanced card: %+v", card)
+	if card.EncryptionType != "advanced" || card.CardKey == fullKey || !strings.HasPrefix(card.CardKey, "advanced:") {
+		t.Fatalf("advanced plaintext key must not be persisted: %+v", card)
 	}
 	var status model.CardStatus
 	if err := a.core.DB.Where("card_hash = ?", card.EncryptedKey).First(&status).Error; err != nil {
 		t.Fatalf("missing card_status: %v", err)
 	}
-	w = a.request("POST", "/api/cards/use", "", map[string]any{"card_key": card.CardKey, "device_id": "adv-device", "machine_code": "adv-machine"})
+	w = a.request("GET", "/api/cards/admin/all", token, nil)
+	list := parseJSON(t, w)["data"].([]any)
+	if len(list) != 1 {
+		t.Fatalf("unexpected card list: %v", list)
+	}
+	listedKey, _ := list[0].(map[string]any)["card_key"].(string)
+	if listedKey == fullKey || !strings.Contains(listedKey, "****") {
+		t.Fatalf("advanced key must be masked in admin lists: %q", listedKey)
+	}
+	w = a.request("POST", "/api/cards/use", "", map[string]any{"card_key": fullKey, "device_id": "adv-device", "machine_code": "adv-machine"})
 	if w.Code != 200 {
 		t.Fatalf("use advanced=%d %s", w.Code, w.Body.String())
 	}
@@ -246,7 +318,7 @@ func TestApiKeyProtectionAndOpenAPI(t *testing.T) {
 	if key.APIKey == "" {
 		t.Fatalf("empty api key")
 	}
-	w = a.request("POST", "/api/cards/admin/create", token, map[string]any{"count": 1, "card_type": "count", "total_count": 1, "api_key_id": key.ID})
+	w = a.request("POST", "/api/cards/admin/create", token, map[string]any{"count": 2, "card_type": "count", "total_count": 1, "api_key_id": key.ID})
 	if w.Code != 200 {
 		t.Fatalf("create protected card=%d %s", w.Code, w.Body.String())
 	}
@@ -256,9 +328,66 @@ func TestApiKeyProtectionAndOpenAPI(t *testing.T) {
 	if w.Code != 403 {
 		t.Fatalf("expected exclusive-card rejection, got %d", w.Code)
 	}
+	// The documented GET/POST api_key parameter remains supported for the
+	// public open API; the header is preferred when both are supplied.
 	w = a.request("POST", "/api/v1/use_card", "", map[string]any{"api_key": key.APIKey, "card_key": card.CardKey, "device_id": "d"})
 	if w.Code != 200 {
+		t.Fatalf("body api key rejected, got %d %s", w.Code, w.Body.String())
+	}
+	var second model.Card
+	a.core.DB.Where("id <> ?", card.ID).Order("id desc").First(&second)
+	w = requestWithHeaders(a, "POST", "/api/v1/use_card", "", map[string]string{"X-API-KEY": key.APIKey}, map[string]any{"card_key": second.CardKey, "device_id": "d"})
+	if w.Code != 200 {
 		t.Fatalf("openapi use=%d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestOrderWithoutPaymentRejectsNonAdmin(t *testing.T) {
+	a := newTestApp(t)
+	token := userToken(t, a, "orderuser")
+	if err := a.core.DB.Model(&model.Setting{}).Where("name = ?", "payment_enabled").Update("value", "false").Error; err != nil {
+		t.Fatalf("disable payment: %v", err)
+	}
+	var pricing model.CardPricing
+	if err := a.core.DB.Where("type = ? AND value = ?", "time", 30).First(&pricing).Error; err != nil {
+		t.Fatalf("pricing: %v", err)
+	}
+	w := a.request("POST", "/api/orders", token, map[string]any{
+		"userId": 999999, "username": "attacker", "cardType": "time", "cardSpec": "30", "pricingId": pricing.ID, "quantity": 1,
+	})
+	if w.Code != 403 {
+		t.Fatalf("non-admin free order must be rejected: %d %s", w.Code, w.Body.String())
+	}
+	var count int64
+	a.core.DB.Model(&model.Order{}).Where("user_id = ?", 999999).Count(&count)
+	if count != 0 {
+		t.Fatalf("body-supplied user id must be ignored, found %d orders", count)
+	}
+}
+
+func TestUserRefreshRotationRejectsReplay(t *testing.T) {
+	a := newTestApp(t)
+	userToken(t, a, "refreshuser")
+	w := a.request("POST", "/api/auth/user/login", "", map[string]any{"username": "refreshuser", "password": "{{SECRET_2yjs7xiu}}"})
+	if w.Code != 200 {
+		t.Fatalf("login=%d %s", w.Code, w.Body.String())
+	}
+	loginData := parseJSON(t, w)["data"].(map[string]any)
+	oldRefresh, _ := loginData["refreshToken"].(string)
+	if oldRefresh == "" {
+		t.Fatalf("missing refresh token: %s", w.Body.String())
+	}
+	w = a.request("POST", "/api/auth/refresh", "", map[string]any{"refreshToken": oldRefresh})
+	if w.Code != 200 {
+		t.Fatalf("first refresh=%d %s", w.Code, w.Body.String())
+	}
+	newRefresh, _ := parseJSON(t, w)["data"].(map[string]any)["refreshToken"].(string)
+	if newRefresh == "" || newRefresh == oldRefresh {
+		t.Fatalf("refresh token was not rotated: %q", newRefresh)
+	}
+	w = a.request("POST", "/api/auth/refresh", "", map[string]any{"refreshToken": oldRefresh})
+	if w.Code != 401 {
+		t.Fatalf("old refresh replay must fail: %d %s", w.Code, w.Body.String())
 	}
 }
 
@@ -288,6 +417,71 @@ func TestOrderWithoutPaymentCompletes(t *testing.T) {
 	}
 }
 
+func TestCompleteOrderUsesServerSnapshot(t *testing.T) {
+	a := newTestApp(t)
+	enablePaymentSettings(t, a)
+	var pricing model.CardPricing
+	if err := a.core.DB.Where("type = ? AND value = ?", "time", 30).First(&pricing).Error; err != nil {
+		t.Fatalf("pricing: %v", err)
+	}
+	orderSvc := service.NewOrderService(a.core)
+	order, err := orderSvc.CreateOrder(model.CreateOrderRequest{
+		UserID: 1, Username: "snapshot-user", PricingID: pricing.ID, Quantity: 1,
+	})
+	if err != nil {
+		t.Fatalf("create order: %v", err)
+	}
+	if order.Status != "pending" || order.Duration != 30 {
+		t.Fatalf("unexpected order snapshot: status=%s duration=%d", order.Status, order.Duration)
+	}
+	// A client cannot change the server-side snapshot through card_spec after
+	// the order has been persisted.
+	if err := a.core.DB.Model(&model.Order{}).Where("id = ?", order.ID).Update("card_spec", "180天").Error; err != nil {
+		t.Fatalf("tamper spec: %v", err)
+	}
+	if err := orderSvc.CompleteOrder(order.OrderNo); err != nil {
+		t.Fatalf("complete order: %v", err)
+	}
+	var card model.Card
+	if err := a.core.DB.Where("creator_type = ? AND creator_id = ?", "user", 1).Order("id desc").First(&card).Error; err != nil {
+		t.Fatalf("query card: %v", err)
+	}
+	if card.Duration != 30 {
+		t.Fatalf("order used tampered card_spec, got duration=%d", card.Duration)
+	}
+}
+
+func TestCompleteOrderIsIdempotent(t *testing.T) {
+	a := newTestApp(t)
+	enablePaymentSettings(t, a)
+	var pricing model.CardPricing
+	if err := a.core.DB.Where("type = ? AND value = ?", "time", 30).First(&pricing).Error; err != nil {
+		t.Fatalf("pricing: %v", err)
+	}
+	orderSvc := service.NewOrderService(a.core)
+	order, err := orderSvc.CreateOrder(model.CreateOrderRequest{
+		UserID: 1, Username: "idempotent-user", PricingID: pricing.ID, Quantity: 1,
+	})
+	if err != nil {
+		t.Fatalf("create order: %v", err)
+	}
+	fulfilled, err := orderSvc.CompleteOrderWithTradeNo(order.OrderNo, "trade-idempotent-1")
+	if err != nil || !fulfilled {
+		t.Fatalf("first completion: fulfilled=%v err=%v", fulfilled, err)
+	}
+	fulfilled, err = orderSvc.CompleteOrderWithTradeNo(order.OrderNo, "trade-idempotent-1")
+	if err != nil || fulfilled {
+		t.Fatalf("duplicate completion must be idempotent: fulfilled=%v err=%v", fulfilled, err)
+	}
+	var count int64
+	if err := a.core.DB.Model(&model.Card{}).Where("creator_type = ? AND creator_id = ?", "user", 1).Count(&count).Error; err != nil {
+		t.Fatalf("count cards: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("duplicate completion issued extra cards: count=%d", count)
+	}
+}
+
 func TestLegacyPhpVerifyEndpoint(t *testing.T) {
 	a := newTestApp(t)
 	var key model.ApiKey
@@ -296,7 +490,7 @@ func TestLegacyPhpVerifyEndpoint(t *testing.T) {
 	}
 	now := time.Now()
 	legacyCard := model.Card{
-		CardKey: "LEGACYKEY000001", EncryptedKey: util.SHA1Hex("LEGACYKEY000001" + legacyCardSalt),
+		CardKey: "LEGACYKEY000001", EncryptedKey: util.SHA1Hex("LEGACYKEY000001" + service.LegacyCardSalt),
 		Status: 0, CreateTime: &now, Duration: 7, CardType: "time", AllowReverify: 1, EncryptionType: "sha1",
 	}
 	if err := a.core.DB.Create(&legacyCard).Error; err != nil {
@@ -327,7 +521,7 @@ func TestLegacyVerifyFormBodyAndExpiry(t *testing.T) {
 	now := time.Now()
 	past := now.Add(-time.Hour)
 	expired := model.Card{
-		CardKey: "LEGACYEXPIRED01", EncryptedKey: util.SHA1Hex("LEGACYEXPIRED01" + legacyCardSalt),
+		CardKey: "LEGACYEXPIRED01", EncryptedKey: util.SHA1Hex("LEGACYEXPIRED01" + service.LegacyCardSalt),
 		Status: 1, CreateTime: &now, UseTime: &now, ExpireTime: &past, DeviceID: "form-device",
 		Duration: 7, CardType: "time", AllowReverify: 1, EncryptionType: "sha1",
 	}
@@ -346,6 +540,75 @@ func TestLegacyVerifyFormBodyAndExpiry(t *testing.T) {
 	}
 }
 
+func TestLegacyVerifyRejectsOtherApiKeyCard(t *testing.T) {
+	a := newTestApp(t)
+	var key model.ApiKey
+	if err := a.core.DB.First(&key).Error; err != nil {
+		t.Fatalf("seed api key: %v", err)
+	}
+	other := model.ApiKey{KeyName: "other", APIKey: "other-secret-key", KeyValue: "other-key-value", Status: 1}
+	if err := a.core.DB.Create(&other).Error; err != nil {
+		t.Fatalf("create other api key: %v", err)
+	}
+	now := time.Now()
+	// status=1 with an empty device is the legacy "bind without consuming"
+	// shortcut that used to return before ownership checks.
+	card := model.Card{
+		CardKey: "DEDICATED0000001", EncryptedKey: util.SHA1Hex("DEDICATED0000001"),
+		Status: 1, UseTime: &now, CreateTime: &now, Duration: 7, CardType: "time",
+		AllowReverify: 1, EncryptionType: "sha1", APIKeyID: &other.ID,
+	}
+	if err := a.core.DB.Create(&card).Error; err != nil {
+		t.Fatalf("create card: %v", err)
+	}
+	req := httptest.NewRequest("POST", "/api/verify.php", bytes.NewBufferString(`{"card_key":"DEDICATED0000001","device_id":"d1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-KEY", key.APIKey)
+	w := httptest.NewRecorder()
+	a.router.ServeHTTP(w, req)
+	if w.Code != 403 || !strings.Contains(w.Body.String(), "专属") {
+		t.Fatalf("cross-api-key card must be rejected: %d %s", w.Code, w.Body.String())
+	}
+	var stored model.Card
+	a.core.DB.First(&stored, card.ID)
+	if stored.DeviceID != "" {
+		t.Fatalf("rejected request must not bind device: %+v", stored)
+	}
+}
+
+func TestLegacyVerifyRequiresMachineCodeBeforeBinding(t *testing.T) {
+	a := newTestApp(t)
+	var key model.ApiKey
+	if err := a.core.DB.First(&key).Error; err != nil {
+		t.Fatalf("seed api key: %v", err)
+	}
+	if err := a.core.DB.Model(&key).Update("require_machine_code", true).Error; err != nil {
+		t.Fatalf("set require machine code: %v", err)
+	}
+	now := time.Now()
+	card := model.Card{
+		CardKey: "LEGACYBIND000001", EncryptedKey: util.SHA1Hex("LEGACYBIND000001"),
+		Status: 1, UseTime: &now, CreateTime: &now, Duration: 7, CardType: "time",
+		AllowReverify: 1, EncryptionType: "sha1", APIKeyID: &key.ID,
+	}
+	if err := a.core.DB.Create(&card).Error; err != nil {
+		t.Fatalf("create card: %v", err)
+	}
+	req := httptest.NewRequest("POST", "/api/verify.php", bytes.NewBufferString(`{"card_key":"LEGACYBIND000001","device_id":"d1"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-API-KEY", key.APIKey)
+	w := httptest.NewRecorder()
+	a.router.ServeHTTP(w, req)
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "机器码") {
+		t.Fatalf("missing machine code must be rejected before binding: %d %s", w.Code, w.Body.String())
+	}
+	var stored model.Card
+	a.core.DB.First(&stored, card.ID)
+	if stored.DeviceID != "" {
+		t.Fatalf("rejected request must not bind device: %+v", stored)
+	}
+}
+
 func TestResetPasswordWithoutEmail(t *testing.T) {
 	a := newTestApp(t)
 	hash, _ := util.HashPassword("oldpass1")
@@ -353,7 +616,8 @@ func TestResetPasswordWithoutEmail(t *testing.T) {
 	if err := a.core.DB.Create(&user).Error; err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	vc := model.VerificationCode{Email: user.Email, Code: "123456", Type: "reset_password", ExpireTime: time.Now().Add(5 * time.Minute), CreateTime: time.Now()}
+	codeHash := util.SHA256Hex(strings.ToLower(strings.TrimSpace(user.Email)) + "|reset_password|123456|" + a.core.Cfg.JWTSecret)
+	vc := model.VerificationCode{Email: user.Email, Code: codeHash, Type: "reset_password", ExpireTime: time.Now().Add(5 * time.Minute), CreateTime: time.Now()}
 	if err := a.core.DB.Create(&vc).Error; err != nil {
 		t.Fatalf("create code: %v", err)
 	}

@@ -272,10 +272,10 @@ export const authApi = {
   /**
    * 禁用TOTP
    */
-  async disableTotp(id) {
+  async disableTotp(id, password = '', code = '') {
     return await apiRequest('/auth/totp/disable', {
       method: 'POST',
-      body: JSON.stringify({ id })
+      body: JSON.stringify({ id, password, code })
     });
   },
 
@@ -607,10 +607,10 @@ export const settingsApi = {
   /**
    * 发送测试邮件
    */
-  async sendTestEmail(to, settings = {}) {
+  async sendTestEmail(to) {
     return await apiRequest('/settings/email/test', {
       method: 'POST',
-      body: JSON.stringify({ to, ...settings })
+      body: JSON.stringify({ to })
     });
   }
 };
@@ -906,6 +906,96 @@ export const paymentApi = {
 };
 
 /**
+ * 用户余额API服务
+ */
+export const walletApi = {
+  async getWallet() {
+    return await apiRequest('/user/wallet');
+  },
+
+  async getTransactions(params = {}) {
+    const query = new URLSearchParams();
+    Object.keys(params).forEach(key => {
+      if (params[key] !== null && params[key] !== '' && params[key] !== undefined) {
+        query.append(key, params[key]);
+      }
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return await apiRequest(`/user/wallet/transactions${suffix}`);
+  },
+
+  async payWithBalance(orderNo) {
+    return await apiRequest('/payment/balance', {
+      method: 'POST',
+      body: JSON.stringify({ orderNo })
+    });
+  },
+
+  async createRecharge(amountCents, paymentMethod) {
+    return await apiRequest('/payment/recharge', {
+      method: 'POST',
+      body: JSON.stringify({ amountCents, paymentMethod })
+    });
+  },
+
+  async getRechargeOrders(params = {}) {
+    const query = new URLSearchParams();
+    Object.keys(params).forEach(key => {
+      if (params[key] !== null && params[key] !== '' && params[key] !== undefined) {
+        query.append(key, params[key]);
+      }
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return await apiRequest(`/user/recharge/orders${suffix}`);
+  }
+};
+
+/**
+ * 管理端余额API服务（调账/退款仅 super_admin）
+ */
+export const adminWalletApi = {
+  async getUserWallet(userId) {
+    return await apiRequest(`/admin/users/${userId}/wallet`);
+  },
+
+  async getUserTransactions(userId, params = {}) {
+    const query = new URLSearchParams();
+    Object.keys(params).forEach(key => {
+      if (params[key] !== null && params[key] !== '' && params[key] !== undefined) {
+        query.append(key, params[key]);
+      }
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return await apiRequest(`/admin/users/${userId}/wallet/transactions${suffix}`);
+  },
+
+  async getAllTransactions(params = {}) {
+    const query = new URLSearchParams();
+    Object.keys(params).forEach(key => {
+      if (params[key] !== null && params[key] !== '' && params[key] !== undefined) {
+        query.append(key, params[key]);
+      }
+    });
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    return await apiRequest(`/admin/wallet/transactions${suffix}`);
+  },
+
+  async adjust(userId, data) {
+    return await apiRequest(`/admin/users/${userId}/wallet/adjust`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    });
+  },
+
+  async refundOrder(orderNo, data) {
+    return await apiRequest(`/admin/orders/${orderNo}/refund`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    });
+  }
+};
+
+/**
  * 公开内容API（官网首页，无需登录）
  */
 export const publicApi = {
@@ -942,6 +1032,8 @@ export default {
   maintenanceApi,
   pricingApi,
   paymentApi,
+  walletApi,
+  adminWalletApi,
   contentApi
 };
 /**

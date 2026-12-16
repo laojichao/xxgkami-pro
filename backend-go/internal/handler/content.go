@@ -1,15 +1,15 @@
 package handler
 
 import (
-	"fmt"
+	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 
 	"xxgkami/backend/internal/model"
+	"xxgkami/backend/internal/util"
 )
 
 // ---- public site content (PHP index.php / slides / features) ----
@@ -201,11 +201,20 @@ func (h *Handler) AdminUploadImage(c *gin.Context) {
 		Fail(c, 400, "图片大小不能超过 5MB")
 		return
 	}
-	ext := strings.ToLower(filepath.Ext(file.Filename))
-	switch ext {
-	case ".jpg", ".jpeg", ".png", ".gif", ".webp":
-	default:
-		Fail(c, 400, "只支持 jpg/png/gif/webp 图片")
+	f, err := file.Open()
+	if err != nil {
+		HandleError(c, err)
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		HandleError(c, err)
+		return
+	}
+	info, err := util.ValidateImage(data)
+	if err != nil {
+		Fail(c, 400, err.Error())
 		return
 	}
 	dir := filepath.Join(h.Core.Cfg.UploadDir, "images")
@@ -213,12 +222,11 @@ func (h *Handler) AdminUploadImage(c *gin.Context) {
 		HandleError(c, err)
 		return
 	}
-	base := filepath.Base(file.Filename)
-	stem := strings.TrimSuffix(base, filepath.Ext(base))
-	name := fmt.Sprintf("%d_%s%s", time.Now().UnixNano(), strings.ReplaceAll(stem, " ", "_"), ext)
-	if err := c.SaveUploadedFile(file, filepath.Join(dir, name)); err != nil {
+	name := util.NewUUIDCompact() + info.Ext
+	if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 		HandleError(c, err)
 		return
 	}
+	c.Header("X-Content-Type-Options", "nosniff")
 	Success(c, gin.H{"url": "/uploads/images/" + name})
 }

@@ -24,7 +24,7 @@ func (Admin) TableName() string { return "admins" }
 type User struct {
 	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	Username      string     `gorm:"column:username;size:50;uniqueIndex;not null" json:"username"`
-	Email         string     `gorm:"column:email;size:100;uniqueIndex" json:"email"`
+	Email         string     `gorm:"column:email;size:100;uniqueIndex;default:null" json:"email"`
 	Password      string     `gorm:"column:password;size:255" json:"-"`
 	Nickname      string     `gorm:"column:nickname;size:100" json:"nickname"`
 	Avatar        string     `gorm:"column:avatar;size:500" json:"avatar"`
@@ -105,6 +105,7 @@ type Card struct {
 	StackTimeIfSameMachine bool       `gorm:"column:stack_time_if_same_machine;default:false" json:"stack_time_if_same_machine"`
 	AllowSelfUnbind        bool       `gorm:"column:allow_self_unbind;default:false" json:"allow_self_unbind"`
 	MergedIntoCardID       *uint      `gorm:"column:merged_into_card_id" json:"merged_into_card_id"`
+	OrderNo                string     `gorm:"column:order_no;size:32;index" json:"order_no"`
 }
 
 func (Card) TableName() string { return "cards" }
@@ -152,11 +153,14 @@ type Order struct {
 	Username      string     `gorm:"column:username;size:100" json:"username"`
 	CardType      string     `gorm:"column:card_type;size:20" json:"card_type"`
 	CardSpec      string     `gorm:"column:card_spec;size:100" json:"card_spec"`
+	Duration      int        `gorm:"column:duration;default:0" json:"duration"`
+	TotalCount    int        `gorm:"column:total_count;default:0" json:"total_count"`
 	Quantity      int        `gorm:"column:quantity;default:1" json:"quantity"`
 	UnitPrice     float64    `gorm:"column:unit_price;type:decimal(10,2)" json:"unit_price"`
 	TotalPrice    float64    `gorm:"column:total_price;type:decimal(10,2)" json:"total_price"`
 	Status        string     `gorm:"column:status;size:20;default:pending" json:"status"`
 	PaymentMethod string     `gorm:"column:payment_method;size:30;default:wechat" json:"payment_method"`
+	TradeNo       *string    `gorm:"column:trade_no;size:64;uniqueIndex" json:"trade_no,omitempty"`
 	CreateTime    *time.Time `gorm:"column:create_time" json:"purchase_time"`
 	UpdateTime    *time.Time `gorm:"column:update_time" json:"updateTime"`
 	PayTime       *time.Time `gorm:"column:pay_time" json:"payTime"`
@@ -207,10 +211,12 @@ type SocialUser struct {
 func (SocialUser) TableName() string { return "social_users" }
 
 type VerificationCode struct {
-	ID         uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	Email      string    `gorm:"column:email;size:100;index" json:"email"`
-	Code       string    `gorm:"column:code;size:10;index" json:"code"`
+	ID    uint   `gorm:"primaryKey;autoIncrement" json:"id"`
+	Email string `gorm:"column:email;size:100;index" json:"email"`
+	// Code stores a one-way hash of the verification code, never the plaintext.
+	Code       string    `gorm:"column:code;size:64;index" json:"-"`
 	Type       string    `gorm:"column:type;size:20;default:register" json:"type"`
+	Attempts   int       `gorm:"column:attempts;default:0" json:"attempts"`
 	ExpireTime time.Time `gorm:"column:expire_time;not null" json:"expireTime"`
 	CreateTime time.Time `gorm:"column:create_time" json:"createTime"`
 }
@@ -218,15 +224,18 @@ type VerificationCode struct {
 func (VerificationCode) TableName() string { return "verification_codes" }
 
 type UserSession struct {
-	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	UserID       uint       `gorm:"column:user_id;index" json:"userId"`
-	SessionToken string     `gorm:"column:session_token;size:128;uniqueIndex" json:"sessionToken"`
-	DeviceInfo   string     `gorm:"column:device_info;size:255" json:"deviceInfo"`
-	IPAddress    string     `gorm:"column:ip_address;size:50" json:"ipAddress"`
-	UserAgent    string     `gorm:"column:user_agent;type:text" json:"userAgent"`
-	ExpiresAt    time.Time  `gorm:"column:expires_at;index" json:"expiresAt"`
-	CreateTime   *time.Time `gorm:"column:create_time" json:"createTime"`
-	LastActivity *time.Time `gorm:"column:last_activity" json:"lastActivity"`
+	ID     uint `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID uint `gorm:"column:user_id;index" json:"userId"`
+	// SessionToken is an opaque random identifier, not a JWT. It is never
+	// returned by the API; only the session ID is exposed to the client.
+	SessionToken     string     `gorm:"column:session_token;size:512;uniqueIndex" json:"-"`
+	RefreshTokenHash string     `gorm:"column:refresh_token_hash;size:64;index" json:"-"`
+	DeviceInfo       string     `gorm:"column:device_info;size:255" json:"deviceInfo"`
+	IPAddress        string     `gorm:"column:ip_address;size:50" json:"ipAddress"`
+	UserAgent        string     `gorm:"column:user_agent;type:text" json:"userAgent"`
+	ExpiresAt        time.Time  `gorm:"column:expires_at;index" json:"expiresAt"`
+	CreateTime       *time.Time `gorm:"column:create_time" json:"createTime"`
+	LastActivity     *time.Time `gorm:"column:last_activity" json:"lastActivity"`
 }
 
 func (UserSession) TableName() string { return "user_sessions" }
@@ -309,6 +318,22 @@ type Tenant struct {
 func (Tenant) TableName() string { return "tenants" }
 
 // OAuthClient is an open-platform machine client (client-credentials grant).
+// OAuthState is a short-lived, single-use CSRF state value for an OAuth login
+// or account-binding flow. Storing it in the database keeps validation working
+// across multiple server replicas.
+type OAuthState struct {
+	ID         uint      `gorm:"primaryKey;autoIncrement" json:"id"`
+	State      string    `gorm:"column:state;size:128;uniqueIndex;not null" json:"state"`
+	Provider   string    `gorm:"column:provider;size:20;not null" json:"provider"`
+	BindUserID uint      `gorm:"column:bind_user_id;index" json:"bindUserId"`
+	Used       bool      `gorm:"column:used;default:false;index" json:"used"`
+	ExpiresAt  time.Time `gorm:"column:expires_at;index;not null" json:"expiresAt"`
+	CreateTime time.Time `gorm:"column:create_time" json:"createTime"`
+}
+
+func (OAuthState) TableName() string { return "oauth_states" }
+
+// OAuthClient is an open-platform machine client (client-credentials grant).
 type OAuthClient struct {
 	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
 	ClientID     string     `gorm:"column:client_id;size:64;uniqueIndex;not null" json:"clientId"`
@@ -321,6 +346,62 @@ type OAuthClient struct {
 }
 
 func (OAuthClient) TableName() string { return "oauth_clients" }
+
+// UserWallet is the current balance snapshot for a user. All amounts are
+// integer cents to avoid floating-point drift. WalletTransaction is the
+// immutable ledger and source of truth; this row is the atomically updated
+// cache used for balance payments.
+type UserWallet struct {
+	ID           uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID       uint       `gorm:"column:user_id;uniqueIndex;not null" json:"userId"`
+	TenantID     uint       `gorm:"column:tenant_id;default:1;index" json:"tenantId"`
+	BalanceCents int64      `gorm:"column:balance_cents;not null;default:0" json:"balanceCents"`
+	Version      int64      `gorm:"column:version;not null;default:0" json:"version"`
+	CreateTime   *time.Time `gorm:"column:create_time" json:"createTime"`
+	UpdateTime   *time.Time `gorm:"column:update_time" json:"updateTime"`
+}
+
+func (UserWallet) TableName() string { return "user_wallets" }
+
+// WalletTransaction is an immutable ledger row. AmountCents is signed:
+// credits are positive, debits (order payment / admin debit) are negative.
+// IdempotencyKey is globally unique so retried requests cannot apply the same
+// money movement twice.
+type WalletTransaction struct {
+	ID                uint      `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID            uint      `gorm:"column:user_id;index;not null" json:"userId"`
+	Type              string    `gorm:"column:type;size:20;index;not null" json:"type"`
+	AmountCents       int64     `gorm:"column:amount_cents;not null" json:"amountCents"`
+	BalanceAfterCents int64     `gorm:"column:balance_after_cents;not null" json:"balanceAfterCents"`
+	BizType           string    `gorm:"column:biz_type;size:30;index" json:"bizType"`
+	BizNo             string    `gorm:"column:biz_no;size:64;index" json:"bizNo"`
+	IdempotencyKey    string    `gorm:"column:idempotency_key;size:128;uniqueIndex;not null" json:"-"`
+	TradeNo           string    `gorm:"column:trade_no;size:64" json:"tradeNo,omitempty"`
+	Remark            string    `gorm:"column:remark;size:255" json:"remark"`
+	OperatorType      string    `gorm:"column:operator_type;size:20;default:system" json:"operatorType"`
+	OperatorID        uint      `gorm:"column:operator_id;default:0" json:"operatorId"`
+	OperatorName      string    `gorm:"column:operator_name;size:100" json:"operatorName"`
+	CreateTime        time.Time `gorm:"column:create_time;index" json:"createTime"`
+}
+
+func (WalletTransaction) TableName() string { return "wallet_transactions" }
+
+// RechargeOrder is a user-initiated balance top-up paid through Epay. The
+// recharge number is the out_trade_no sent to the gateway and is unique.
+type RechargeOrder struct {
+	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
+	RechargeNo    string     `gorm:"column:recharge_no;size:40;uniqueIndex;not null" json:"rechargeNo"`
+	UserID        uint       `gorm:"column:user_id;index;not null" json:"userId"`
+	AmountCents   int64      `gorm:"column:amount_cents;not null" json:"amountCents"`
+	Status        string     `gorm:"column:status;size:20;index;not null;default:pending" json:"status"`
+	PaymentMethod string     `gorm:"column:payment_method;size:30;not null;default:alipay" json:"paymentMethod"`
+	TradeNo       *string    `gorm:"column:trade_no;size:64;uniqueIndex" json:"tradeNo,omitempty"`
+	CreateTime    time.Time  `gorm:"column:create_time;index" json:"createTime"`
+	UpdateTime    *time.Time `gorm:"column:update_time" json:"updateTime"`
+	PaidTime      *time.Time `gorm:"column:paid_time" json:"paidTime,omitempty"`
+}
+
+func (RechargeOrder) TableName() string { return "recharge_orders" }
 
 // ApiRequestLog powers advanced analytics and enterprise audit.
 type ApiRequestLog struct {

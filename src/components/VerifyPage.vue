@@ -72,7 +72,7 @@ const submit = async () => {
 .verify-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #eef4ff 0%, #f8fbff 50%, #eef8f3 100%); padding: 24px; }
 .verify-card { width: 100%; max-width: 560px; background: #fff; border-radius: 20px; box-shadow: 0 24px 70px rgba(37, 99, 235, .12); padding: 32px; }
 .back-btn { border: 0; background: transparent; color: #2563eb; cursor: pointer; padding: 0; margin-bottom: 12px; font-size: 14px; }
-.verify-header h1 { margin: 0 0 8px; color: #1e293b; }
+.verify-header h1 { margin: 0 0 8px; font-size: 1.75rem; line-height: 1.25; color: #1e293b; }
 .verify-header p { margin: 0 0 24px; color: #64748b; font-size: 14px; line-height: 1.6; }
 .verify-form label { display: block; margin: 16px 0 8px; font-weight: 600; color: #334155; font-size: 14px; }
 .verify-form .optional { font-weight: 400; color: #94a3b8; }
@@ -88,5 +88,5 @@ const submit = async () => {
 .verify-result dl { margin: 14px 0 0; }
 .verify-result dl div { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(100,116,139,.2); font-size: 14px; }
 .verify-result dt { color: #64748b; }
-.verify-result dd { margin: 0; color: #0f172a; font-weight: 600; }
+.verify-result dd { margin: 0; color: #0f172a; font-weight: 600; word-break: break-all; }
 </style>

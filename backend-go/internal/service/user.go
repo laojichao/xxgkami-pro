@@ -99,6 +99,9 @@ func (s *UserService) BindSocial(userID uint, token string) error {
 	if socialUID == "" || socialType == "" {
 		return NewAppError(400, "绑定令牌缺少社交账号信息")
 	}
+	if boundUID := util.ClaimInt(claims, "bindUserId"); boundUID > 0 && uint(boundUID) != userID {
+		return NewAppError(403, "绑定令牌不属于当前用户")
+	}
 	var count int64
 	s.Core.DB.Model(&model.SocialUser{}).Where("social_uid = ? AND social_type = ? AND user_id <> ?", socialUID, socialType, userID).Count(&count)
 	if count > 0 {
@@ -113,21 +116,34 @@ func (s *UserService) UnbindSocial(userID uint, socialType string) error {
 }
 
 func (s *UserService) SaveAvatar(userID uint, filename string, data []byte) (string, error) {
+	info, err := util.ValidateImage(data)
+	if err != nil {
+		return "", NewAppError(400, err.Error())
+	}
 	dir := filepath.Join(s.Core.Cfg.UploadDir, "avatars")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	ext := strings.ToLower(filepath.Ext(filename))
-	if ext == "" {
-		ext = ".png"
+	name := util.NewUUID() + info.Ext
+	fullPath := filepath.Join(dir, name)
+	if err := os.WriteFile(fullPath, data, 0o644); err != nil {
+		return "", err
 	}
-	name := util.NewUUID() + ext
-	if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+	var user model.User
+	if err := s.Core.DB.First(&user, userID).Error; err != nil {
+		_ = os.Remove(fullPath)
 		return "", err
 	}
 	url := "/uploads/avatars/" + name
 	if err := s.Core.DB.Model(&model.User{}).Where("id = ?", userID).Update("avatar", url).Error; err != nil {
+		_ = os.Remove(fullPath)
 		return "", err
+	}
+	if strings.HasPrefix(user.Avatar, "/uploads/avatars/") {
+		old := filepath.Base(filepath.Clean(user.Avatar))
+		if old != "" && old != filepath.Base(fullPath) {
+			_ = os.Remove(filepath.Join(dir, old))
+		}
 	}
 	return url, nil
 }
@@ -236,13 +252,35 @@ func (s *UserService) UpdateUser(id uint, req model.AdminUserRequest) error {
 }
 
 func (s *UserService) DeleteUser(id uint) error {
-	if err := s.Core.DB.First(&model.User{}, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
-		return NewAppError(404, "用户不存在")
+	if err := s.Core.DB.First(&model.User{}, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return NewAppError(404, "用户不存在")
+		}
+		return err
 	}
-	s.Core.DB.Where("user_id = ?", id).Delete(&model.UserSession{})
-	s.Core.DB.Where("user_id = ?", id).Delete(&model.UserAPIKey{})
-	s.Core.DB.Where("user_id = ?", id).Delete(&model.SocialUser{})
-	return s.Core.DB.Delete(&model.User{}, id).Error
+	// Retention-first cascade: disable the user's cards and cancel pending
+	// orders instead of hard-deleting financial/audit records. The login
+	// artifacts are removed in the same transaction as the account row.
+	return s.Core.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&model.Card{}).Where("creator_type = ? AND creator_id = ?", "user", id).
+			Update("status", 2).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.Order{}).Where("user_id = ? AND status = ?", id, "pending").
+			Updates(map[string]any{"status": "cancelled", "update_time": time.Now()}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", id).Delete(&model.UserSession{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", id).Delete(&model.UserAPIKey{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", id).Delete(&model.SocialUser{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&model.User{}, id).Error
+	})
 }
 
 func (s *UserService) UpdateStatus(id uint, status int) error {

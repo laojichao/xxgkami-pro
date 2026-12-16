@@ -27,7 +27,9 @@ COPY --from=web /web/dist /app/dist
 COPY public /app/public
 RUN mkdir -p /app/data /app/uploads /app/backups /app/logs /app/keys && chown -R xxg:xxg /app
 USER xxg
-ENV PORT=8080 CONTEXT_PATH=/api DB_DRIVER=mysql GIN_MODE=release
+# DB_DSN and JWT_SECRET are deliberately not baked into the image. The server
+# refuses to start when JWT_SECRET is missing, short, or a known weak default.
+ENV PORT=8080 CONTEXT_PATH=/api DB_DRIVER=mysql GIN_MODE=release SEED=false
 EXPOSE 8080
 VOLUME ["/app/data", "/app/uploads", "/app/backups", "/app/keys"]
 ENTRYPOINT ["/app/xxgkami"]

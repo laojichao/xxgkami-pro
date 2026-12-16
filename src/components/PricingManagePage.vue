@@ -23,6 +23,9 @@
             </tr>
           </thead>
           <tbody>
+            <tr v-if="timeCards.length === 0">
+              <td colspan="5" class="empty-row">暂无时间卡定价</td>
+            </tr>
             <tr v-for="item in timeCards" :key="item.id">
               <td>{{ item.id }}</td>
               <td>{{ item.description }}</td>
@@ -55,6 +58,9 @@
             </tr>
           </thead>
           <tbody>
+            <tr v-if="countCards.length === 0">
+              <td colspan="5" class="empty-row">暂无次数卡定价</td>
+            </tr>
             <tr v-for="item in countCards" :key="item.id">
               <td>{{ item.id }}</td>
               <td>{{ item.description }}</td>
@@ -207,14 +213,16 @@ onMounted(() => {
 
 <style scoped>
 .pricing-manage-page {
-  padding: 1rem;
+  padding: 0;
 }
 
 .section-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 1rem;
   margin-bottom: 2rem;
+  flex-wrap: wrap;
 }
 
 .table-container {
@@ -227,12 +235,24 @@ onMounted(() => {
 table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
+}
+
+th:nth-child(1) { width: 8%; }
+th:nth-child(2) { width: 44%; }
+th:nth-child(3) { width: 14%; }
+th:nth-child(4) { width: 16%; }
+th:nth-child(5) { width: 18%; }
+
+td:nth-child(2) {
+  word-break: break-word;
 }
 
 th, td {
   padding: 1rem;
   text-align: left;
   border-bottom: 1px solid #eee;
+  color: #111827;
 }
 
 th {
@@ -241,35 +261,50 @@ th {
   color: #374151;
 }
 
+.empty-row {
+  text-align: center !important;
+  color: #6b7280;
+  padding: 2.5rem 1rem !important;
+}
+
 .action-buttons {
   display: flex;
   gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.btn-primary,
+.btn-secondary,
+.btn-danger {
+  min-height: 36px;
+  padding: 0.5rem 1rem;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  box-sizing: border-box;
 }
 
 .btn-primary {
   background: #2563eb;
   color: white;
-  border: none;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
 }
 
 .btn-danger {
   background: #dc2626;
   color: white;
-  border: none;
-  padding: 0.5rem 1rem;
-  border-radius: 4px;
-  cursor: pointer;
 }
 
 .btn-sm {
+  min-height: 32px;
   padding: 0.25rem 0.5rem;
-  font-size: 0.875rem;
+  font-size: 0.8125rem;
 }
 
 .modal-overlay {
@@ -278,6 +313,8 @@ th {
   left: 0;
   right: 0;
   bottom: 0;
+  padding: 1rem;
+  overflow-y: auto;
   background: rgba(0,0,0,0.5);
   display: flex;
   justify-content: center;
@@ -290,6 +327,9 @@ th {
   border-radius: 8px;
   width: 100%;
   max-width: 500px;
+  max-height: calc(100vh - 2rem);
+  display: flex;
+  flex-direction: column;
   box-shadow: 0 4px 6px rgba(0,0,0,0.1);
 }
 
@@ -303,6 +343,9 @@ th {
 
 .modal-body {
   padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
 }
 
 .form-group {
@@ -333,9 +376,14 @@ th {
   background: #9ca3af;
   color: white;
   border: none;
+  min-height: 36px;
   padding: 0.5rem 1rem;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
 }
 
 .close-btn {

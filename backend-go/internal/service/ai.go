@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"xxgkami/backend/internal/model"
+	"xxgkami/backend/internal/util"
 )
 
 // AIService implements the roadmap "AI智能推荐". It supports an
@@ -101,13 +102,17 @@ func (s *AIService) callLLM(apiURL, apiKey, modelName, message string) (string, 
 			{"role": "user", "content": message},
 		},
 	})
-	req, err := http.NewRequest(http.MethodPost, apiURL+"/chat/completions", bytes.NewReader(body))
+	endpoint := apiURL + "/chat/completions"
+	if _, err := util.ValidateOutboundURL(endpoint); err != nil {
+		return "", err
+	}
+	req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+apiKey)
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := util.NewSafeHTTPClient(30 * time.Second).Do(req)
 	if err != nil {
 		return "", err
 	}

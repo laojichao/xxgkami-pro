@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"xxgkami/backend/internal/model"
+	"xxgkami/backend/internal/util"
 )
 
 // WebhookService implements the per-API-key webhook configuration of the Java
@@ -62,7 +63,11 @@ func (w *WebhookService) Trigger(apiKey *model.ApiKey, card *model.Card, clientI
 		}
 	}
 	go func() {
-		client := &http.Client{Timeout: 8 * time.Second}
+		if _, err := util.ValidateOutboundURL(target); err != nil {
+			log.Printf("[webhook] blocked url: %v", err)
+			return
+		}
+		client := util.NewSafeHTTPClient(8 * time.Second)
 		method := strings.ToUpper(cfg.Method)
 		if method == "" {
 			method = http.MethodPost

@@ -9,9 +9,13 @@ metadata:
   name: xxgkami-secrets
   namespace: xxgkami
 type: Opaque
-stringData:
-  DB_DSN: "root:REPLACE_ME@tcp(mysql.database.svc.cluster.local:3306)/kami?charset=utf8mb4&parseTime=True&loc=Local"
-  JWT_SECRET: "REPLACE_WITH_A_LONG_RANDOM_SECRET_AT_LEAST_32_CHARS"
+# No default credentials are committed. Before applying this manifest, replace
+# the empty values below (or manage this Secret out-of-band); the server will
+# fail closed when DB_DSN or JWT_SECRET is missing.
+stringData: {}
+  # DB_DSN: "xxgkami:<password>@tcp(mysql.database.svc.cluster.local:3306)/kami?charset=utf8mb4&parseTime=True&loc=Local"
+  # JWT_SECRET: "<at least 32 random characters>"
+  # SEED_ADMIN_PASSWORD: "<one-time password used only for first boot>"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -23,6 +27,7 @@ data:
   CONTEXT_PATH: "/api"
   DB_DRIVER: "mysql"
   GIN_MODE: "release"
+  SEED: "false"
   SITE_URL: "https://kami.example.com"
 ---
 apiVersion: apps/v1
@@ -31,7 +36,9 @@ metadata:
   name: xxgkami
   namespace: xxgkami
 spec:
-  replicas: 2
+  # Keep replicas at 1 while keys/uploads PVCs are ReadWriteOnce. Scale out
+  # only after moving both volumes to RWX or a shared secret/object store.
+  replicas: 1
   selector:
     matchLabels:
       app: xxgkami
@@ -128,8 +135,11 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: xxgkami
-  minReplicas: 2
-  maxReplicas: 10
+  # HPA is intentionally capped at one replica: the RWO keys/uploads volumes
+  # cannot be safely mounted by multiple pods. Change to RWX/shared storage
+  # before raising minReplicas or maxReplicas.
+  minReplicas: 1
+  maxReplicas: 1
   metrics:
     - type: Resource
       resource:

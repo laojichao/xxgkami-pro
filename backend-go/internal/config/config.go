@@ -2,35 +2,44 @@ package config
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
 )
 
 // Config holds all runtime configuration, loaded from environment variables.
-// The defaults are production-friendly except DB password, which must be set
-// through DB_DSN or the install wizard.
+// Database DSN and the JWT secret intentionally have no defaults and must be
+// supplied by the operator (or by the install wizard).
 type Config struct {
-	Port          string
-	ContextPath   string
-	DBDriver      string // mysql | sqlite
-	DBDSN         string
-	JWTSecret     string
-	JWTIssuer     string
-	AccessTTLMin  int
-	RefreshTTLMin int
-	UploadDir     string
-	BackupDir     string
-	LogDir        string
-	KeyDir        string
-	SiteURL       string
-	CORSOrigins   []string
-	RedisAddr     string
-	RedisPassword string
-	RedisDB       int
-	RunMigrations bool
-	Seed          bool
-	GinMode       string
+	Port               string
+	ContextPath        string
+	DBDriver           string // mysql | sqlite
+	DBDSN              string
+	JWTSecret          string
+	JWTIssuer          string
+	AccessTTLMin       int
+	RefreshTTLMin      int
+	UploadDir          string
+	BackupDir          string
+	LogDir             string
+	KeyDir             string
+	SiteURL            string
+	CORSOrigins        []string
+	RedisAddr          string
+	RedisPassword      string
+	RedisDB            int
+	RunMigrations      bool
+	Seed               bool
+	SeedAdminPassword  string
+	GinMode            string
+	TrustedProxies     []string
+	ReadTimeoutSec     int
+	WriteTimeoutSec    int
+	IdleTimeoutSec     int
+	MaxHeaderBytes     int
+	MaxBodyBytes       int64
+	UploadMaxBodyBytes int64
 }
 
 func env(key, def string) string {
@@ -49,6 +58,26 @@ func envInt(key string, def int) int {
 	return def
 }
 
+func envInt64(key string, def int64) int64 {
+	if v, ok := os.LookupEnv(key); ok {
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+func splitCSV(value string) []string {
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
 func envBool(key string, def bool) bool {
 	if v, ok := os.LookupEnv(key); ok {
 		b, err := strconv.ParseBool(strings.TrimSpace(v))
@@ -62,27 +91,59 @@ func envBool(key string, def bool) bool {
 func Load() *Config {
 	loadDotEnv()
 	return &Config{
-		Port:          env("PORT", "8080"),
-		ContextPath:   env("CONTEXT_PATH", "/api"),
-		DBDriver:      env("DB_DRIVER", "mysql"),
-		DBDSN:         env("DB_DSN", "root:password@tcp(127.0.0.1:3306)/kami?charset=utf8mb4&parseTime=True&loc=Local"),
-		JWTSecret:     env("JWT_SECRET", "xxg_kami_secure_access_token_secret_key_2025_must_be_long_enough"),
-		JWTIssuer:     env("JWT_ISSUER", "xxgkami"),
-		AccessTTLMin:  envInt("ACCESS_TTL_MIN", 60),
-		RefreshTTLMin: envInt("REFRESH_TTL_MIN", 7*24*60),
-		UploadDir:     env("UPLOAD_DIR", "uploads"),
-		BackupDir:     env("BACKUP_DIR", "backups"),
-		LogDir:        env("LOG_DIR", "logs"),
-		KeyDir:        env("KEY_DIR", "keys"),
-		SiteURL:       env("SITE_URL", "http://localhost:5173"),
-		CORSOrigins:   strings.Split(env("CORS_ORIGINS", "*"), ","),
-		RedisAddr:     env("REDIS_ADDR", ""),
-		RedisPassword: env("REDIS_PASSWORD", ""),
-		RedisDB:       envInt("REDIS_DB", 0),
-		RunMigrations: envBool("RUN_MIGRATIONS", true),
-		Seed:          envBool("SEED", true),
-		GinMode:       env("GIN_MODE", "release"),
+		Port:               env("PORT", "8080"),
+		ContextPath:        env("CONTEXT_PATH", "/api"),
+		DBDriver:           env("DB_DRIVER", "mysql"),
+		DBDSN:              env("DB_DSN", ""),
+		JWTSecret:          env("JWT_SECRET", ""),
+		JWTIssuer:          env("JWT_ISSUER", "xxgkami"),
+		AccessTTLMin:       envInt("ACCESS_TTL_MIN", 60),
+		RefreshTTLMin:      envInt("REFRESH_TTL_MIN", 7*24*60),
+		UploadDir:          env("UPLOAD_DIR", "uploads"),
+		BackupDir:          env("BACKUP_DIR", "backups"),
+		LogDir:             env("LOG_DIR", "logs"),
+		KeyDir:             env("KEY_DIR", "keys"),
+		SiteURL:            env("SITE_URL", "http://localhost:5173"),
+		CORSOrigins:        strings.Split(env("CORS_ORIGINS", "*"), ","),
+		RedisAddr:          env("REDIS_ADDR", ""),
+		RedisPassword:      env("REDIS_PASSWORD", ""),
+		RedisDB:            envInt("REDIS_DB", 0),
+		RunMigrations:      envBool("RUN_MIGRATIONS", true),
+		Seed:               envBool("SEED", false),
+		SeedAdminPassword:  env("SEED_ADMIN_PASSWORD", ""),
+		GinMode:            env("GIN_MODE", "release"),
+		TrustedProxies:     splitCSV(env("TRUSTED_PROXIES", "")),
+		ReadTimeoutSec:     envInt("HTTP_READ_TIMEOUT_SEC", 15),
+		WriteTimeoutSec:    envInt("HTTP_WRITE_TIMEOUT_SEC", 30),
+		IdleTimeoutSec:     envInt("HTTP_IDLE_TIMEOUT_SEC", 60),
+		MaxHeaderBytes:     envInt("HTTP_MAX_HEADER_BYTES", 1<<20),
+		MaxBodyBytes:       envInt64("HTTP_MAX_BODY_BYTES", 2<<20),
+		UploadMaxBodyBytes: envInt64("UPLOAD_MAX_BODY_BYTES", 32<<20),
 	}
+}
+
+// MinJWTSecretLength is the minimum accepted HS256 key length. Secrets shorter
+// than this are rejected at server startup; there is deliberately no default.
+const MinJWTSecretLength = 32
+
+// ValidateJWTSecret fails closed when the operator has not supplied a strong
+// JWT signing key. Known placeholders from older releases are rejected too so
+// an upgrade cannot silently keep a publicly known secret.
+func ValidateJWTSecret(secret string) error {
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return fmt.Errorf("JWT_SECRET is required")
+	}
+	if len(secret) < MinJWTSecretLength {
+		return fmt.Errorf("JWT_SECRET must be at least %d characters", MinJWTSecretLength)
+	}
+	switch secret {
+	case "xxg_kami_secure_access_token_secret_key_2025_must_be_long_enough",
+		"change_me_to_a_long_random_secret",
+		"REPLACE_WITH_A_LONG_RANDOM_SECRET_AT_LEAST_32_CHARS":
+		return fmt.Errorf("JWT_SECRET still uses a publicly known default secret")
+	}
+	return nil
 }
 
 // loadDotEnv reads a local .env file written by `cmd/install` (or Docker

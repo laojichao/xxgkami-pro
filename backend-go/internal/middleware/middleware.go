@@ -9,6 +9,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"xxgkami/backend/internal/i18n"
+	"xxgkami/backend/internal/model"
 	"xxgkami/backend/internal/service"
 	"xxgkami/backend/internal/util"
 )
@@ -83,6 +84,32 @@ func unauthorized(c *gin.Context) {
 	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"code": 401, "message": "Unauthorized: Login required or token expired", "success": false})
 }
 
+// RequireSuperAdmin checks the administrator's role in the database rather
+// than trusting the JWT role. Admin login tokens historically carry the
+// generic "admin" role, so sensitive wallet operations need an authoritative
+// super_admin check (and role changes take effect immediately).
+func RequireSuperAdmin(core *service.Core) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		claims, ok := c.Get("claims")
+		if !ok {
+			unauthorized(c)
+			return
+		}
+		cm, ok := claims.(util.JWTClaims)
+		if !ok {
+			unauthorized(c)
+			return
+		}
+		id := util.ClaimInt(cm, "id")
+		var admin model.Admin
+		if id <= 0 || core.DB.Select("id", "role").First(&admin, uint(id)).Error != nil || admin.Role != "super_admin" {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"code": 403, "message": "无权限执行此操作", "success": false})
+			return
+		}
+		c.Next()
+	}
+}
+
 // RateLimit is a lightweight fixed-window limiter for public API endpoints.
 type bucket struct {
 	count int
@@ -114,6 +141,28 @@ func RateLimit(limit int, window time.Duration) gin.HandlerFunc {
 		if limited {
 			c.AbortWithStatusJSON(http.StatusTooManyRequests, gin.H{"success": false, "message": "请求过于频繁，请稍后再试", "code": 429})
 			return
+		}
+		c.Next()
+	}
+}
+
+// BodyLimit caps request bodies. Upload paths get a larger, separately
+// configured allowance so ordinary JSON requests stay small.
+func BodyLimit(maxBytes, uploadMaxBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		limit := maxBytes
+		path := strings.ToLower(c.Request.URL.Path)
+		if strings.Contains(path, "/upload") || strings.Contains(path, "/avatar") {
+			limit = uploadMaxBytes
+		}
+		if limit > 0 {
+			if c.Request.ContentLength > limit {
+				c.AbortWithStatusJSON(http.StatusRequestEntityTooLarge, gin.H{"success": false, "message": "请求体过大", "code": 413})
+				return
+			}
+			if c.Request.Body != nil {
+				c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+			}
 		}
 		c.Next()
 	}

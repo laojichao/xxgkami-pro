@@ -24,22 +24,12 @@ import (
 
 func main() {
 	driver := flag.String("driver", envOr("DB_DRIVER", "mysql"), "database driver: mysql or sqlite")
-	dsn := flag.String("dsn", envOr("DB_DSN", "root:password@tcp(127.0.0.1:3306)/kami?charset=utf8mb4&parseTime=True&loc=Local"), "database DSN")
+	dsn := flag.String("dsn", envOr("DB_DSN", ""), "database DSN (required for mysql; defaults to data/kami.db for sqlite)")
 	adminUser := flag.String("admin", "admin", "administrator username")
 	adminPass := flag.String("password", "", "administrator password (generated when empty)")
 	adminEmail := flag.String("email", "admin@example.com", "administrator email")
 	envFile := flag.String("env", ".env", "path of the .env file to write")
 	flag.Parse()
-
-	cfg := config.Load()
-	cfg.DBDriver = *driver
-	cfg.DBDSN = *dsn
-	cfg.Seed = true
-
-	db, err := store.Init(cfg)
-	if err != nil {
-		log.Fatalf("database connection failed: %v", err)
-	}
 
 	password := *adminPass
 	generated := false
@@ -47,6 +37,18 @@ func main() {
 		password = util.RandomAlnum(16)
 		generated = true
 	}
+
+	cfg := config.Load()
+	cfg.DBDriver = *driver
+	cfg.DBDSN = *dsn
+	cfg.Seed = true
+	cfg.SeedAdminPassword = password
+
+	db, err := store.Init(cfg)
+	if err != nil {
+		log.Fatalf("database connection failed: %v", err)
+	}
+
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 	if err != nil {
 		log.Fatalf("hash password: %v", err)
@@ -79,6 +81,7 @@ func main() {
 		"DB_DRIVER=" + *driver,
 		"DB_DSN=" + *dsn,
 		"JWT_SECRET=" + secret,
+		"SEED=false",
 		"GIN_MODE=release",
 	}
 	if err := writeEnv(*envFile, lines); err != nil {

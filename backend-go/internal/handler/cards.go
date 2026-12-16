@@ -145,12 +145,10 @@ func (h *Handler) resolveCardKey(apiKeySecret, cardKey string) (string, error) {
 	}
 	decoded, err := util.Deobfuscate(cardKey)
 	if err != nil {
-		// Also accept a plain standard card key (the admin UI displays raw
-		// keys); only reject strings that are neither de-obfuscatable nor a
-		// plausible standard key.
-		if len(cardKey) == 16 {
-			return cardKey, nil
-		}
+		// No plaintext fallback: when the API key mandates encrypted card
+		// keys, every non-advanced key must arrive obfuscated. Accepting a
+		// 16-char raw key here would let callers bypass the transport
+		// protection simply by sending the key as-is.
 		return "", service.NewAppError(400, "卡密格式错误或解密失败(Encrypted Card Key Required)")
 	}
 	return decoded, nil
@@ -282,7 +280,7 @@ func (h *Handler) PublicMachineUnbind(c *gin.Context) {
 		CardKeyCamel string `json:"cardKey"`
 	}
 	_ = c.ShouldBindJSON(&req)
-	if err := service.NewCardService(h.Core).PublicUnbindMachine(firstNonEmpty(req.CardKey, req.CardKeyCamel)); err != nil {
+	if err := service.NewCardService(h.Core).PublicUnbindMachine(firstNonEmpty(req.CardKey, req.CardKeyCamel), h.currentUserID(c), c.ClientIP()); err != nil {
 		HandleError(c, err)
 		return
 	}

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"github.com/gin-gonic/gin"
+	"time"
 
 	"xxgkami/backend/internal/model"
 	"xxgkami/backend/internal/service"
@@ -84,6 +85,12 @@ func (h *Handler) ApiKeyList(c *gin.Context) {
 		HandleError(c, err)
 		return
 	}
+	// Keep the existing field names but never expose reusable secrets in a
+	// list response. The full key is returned only once by ApiKeyCreate.
+	for i := range keys {
+		keys[i].APIKey = maskAdminSecret(keys[i].APIKey)
+		keys[i].KeyValue = maskAdminSecret(keys[i].KeyValue)
+	}
 	c.JSON(200, keys)
 }
 
@@ -164,7 +171,32 @@ func (h *Handler) AuditLogs(c *gin.Context) {
 func (h *Handler) AllSessions(c *gin.Context) {
 	var rows []model.UserSession
 	h.Core.DB.Order("last_activity DESC").Limit(200).Find(&rows)
-	Success(c, rows)
+	// Explicit DTO: session/refresh credentials have json:"-" today, but this
+	// keeps them out of the response even if the model changes later.
+	type sessionView struct {
+		ID           uint       `json:"id"`
+		UserID       uint       `json:"userId"`
+		DeviceInfo   string     `json:"deviceInfo"`
+		IPAddress    string     `json:"ipAddress"`
+		UserAgent    string     `json:"userAgent"`
+		ExpiresAt    time.Time  `json:"expiresAt"`
+		CreateTime   *time.Time `json:"createTime"`
+		LastActivity *time.Time `json:"lastActivity"`
+	}
+	out := make([]sessionView, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, sessionView{ID: row.ID, UserID: row.UserID, DeviceInfo: row.DeviceInfo,
+			IPAddress: row.IPAddress, UserAgent: row.UserAgent, ExpiresAt: row.ExpiresAt,
+			CreateTime: row.CreateTime, LastActivity: row.LastActivity})
+	}
+	Success(c, out)
+}
+
+func maskAdminSecret(value string) string {
+	if len(value) <= 8 {
+		return "****"
+	}
+	return value[:4] + "****" + value[len(value)-4:]
 }
 
 func (h *Handler) audit(c *gin.Context, opType, content string) {

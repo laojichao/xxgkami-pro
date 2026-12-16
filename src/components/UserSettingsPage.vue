@@ -196,4 +196,21 @@ const showBindQRCode = async () => {
   font-size: 24px;
   color: #909399;
 }
+
+@media (max-width: 768px) {
+  .user-settings-page {
+    padding: 10px;
+  }
+
+  .setting-item {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 0.75rem;
+  }
+
+  .qr-code-wrapper {
+    width: 200px;
+    height: 200px;
+  }
+}
 </style>

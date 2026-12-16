@@ -70,6 +70,10 @@
             <el-icon><ShoppingCart /></el-icon>
             <span>购买卡密</span>
           </el-menu-item>
+          <el-menu-item index="wallet">
+            <el-icon><Wallet /></el-icon>
+            <span>我的余额</span>
+          </el-menu-item>
           <el-menu-item index="profile">
             <el-icon><User /></el-icon>
             <span>个人信息</span>
@@ -183,7 +187,7 @@
                   v-model="queryForm.cardKey"
                   placeholder="请输入卡密"
                   clearable
-                  style="width: 300px"
+                  class="card-query-input"
                 />
                 <el-button type="primary" @click="queryCard" style="margin-left: 10px">
                   <el-icon><Search /></el-icon>
@@ -337,9 +341,10 @@
                     
                     <el-form-item label="支付方式">
                       <el-radio-group v-model="paymentMethod">
-                        <el-radio label="alipay">支付宝</el-radio>
-                        <el-radio label="wxpay">微信</el-radio>
-                        <el-radio label="qqpay">QQ钱包</el-radio>
+                        <el-radio v-if="epayEnabled" label="alipay">支付宝</el-radio>
+                        <el-radio v-if="epayEnabled" label="wxpay">微信</el-radio>
+                        <el-radio v-if="epayEnabled" label="qqpay">QQ钱包</el-radio>
+                        <el-radio v-if="balanceEnabled" label="balance">余额支付（¥{{ wallet.balance }}）</el-radio>
                       </el-radio-group>
                     </el-form-item>
 
@@ -404,9 +409,10 @@
                     
                     <el-form-item label="支付方式">
                       <el-radio-group v-model="paymentMethod">
-                        <el-radio label="alipay">支付宝</el-radio>
-                        <el-radio label="wxpay">微信</el-radio>
-                        <el-radio label="qqpay">QQ钱包</el-radio>
+                        <el-radio v-if="epayEnabled" label="alipay">支付宝</el-radio>
+                        <el-radio v-if="epayEnabled" label="wxpay">微信</el-radio>
+                        <el-radio v-if="epayEnabled" label="qqpay">QQ钱包</el-radio>
+                        <el-radio v-if="balanceEnabled" label="balance">余额支付（¥{{ wallet.balance }}）</el-radio>
                       </el-radio-group>
                     </el-form-item>
 
@@ -452,6 +458,13 @@
                   <el-text type="danger">¥{{ scope.row.totalPrice }}</el-text>
                 </template>
               </el-table-column>
+              <el-table-column prop="paymentMethod" label="支付方式" width="110">
+                <template #default="scope">
+                  <el-tag :type="scope.row.paymentMethod === 'balance' ? 'success' : 'info'" effect="plain">
+                    {{ getPaymentMethodText(scope.row.paymentMethod) }}
+                  </el-tag>
+                </template>
+              </el-table-column>
               <el-table-column prop="purchaseTime" label="购买时间" width="160" />
               <el-table-column prop="status" label="状态" width="100">
                 <template #default="scope">
@@ -473,6 +486,95 @@
               </el-table-column>
             </el-table>
           </el-card>
+        </div>
+
+        <!-- 我的余额 -->
+        <div v-if="activeMenu === 'wallet'" class="content-section">
+          <div class="section-header">
+            <h2>我的余额</h2>
+            <p>查看账户余额与资金流水</p>
+          </div>
+
+          <el-row :gutter="20">
+            <el-col :xs="24" :sm="24" :md="8" :lg="8" :xl="8">
+              <el-card class="stat-card" shadow="never">
+                <div class="stat-content">
+                  <div class="stat-icon total">
+                    <el-icon><Wallet /></el-icon>
+                  </div>
+                  <div class="stat-info">
+                    <div class="stat-number">¥{{ wallet.balance }}</div>
+                    <div class="stat-label">可用余额</div>
+                  </div>
+                  <el-button v-if="rechargeEnabled" type="primary" @click="openRechargeDialog">充值</el-button>
+                </div>
+              </el-card>
+            </el-col>
+          </el-row>
+
+          <el-card class="page-card" style="margin-top: 20px;" shadow="never">
+            <template #header>
+              <div class="card-header">
+                <span>余额流水</span>
+                <el-button type="text" @click="fetchWalletTransactions">刷新</el-button>
+              </div>
+            </template>
+            <el-table :data="walletTransactions" style="width: 100%" v-loading="walletLoading">
+              <el-table-column prop="typeText" label="类型" width="110" />
+              <el-table-column prop="amount" label="金额" width="120">
+                <template #default="scope">
+                  <el-text :type="scope.row.amountCents >= 0 ? 'success' : 'danger'">
+                    {{ scope.row.amountCents >= 0 ? '+' : '' }}¥{{ scope.row.amount }}
+                  </el-text>
+                </template>
+              </el-table-column>
+              <el-table-column prop="balance" label="余额" width="120">
+                <template #default="scope">¥{{ scope.row.balanceAfter }}</template>
+              </el-table-column>
+              <el-table-column prop="bizType" label="业务类型" width="120" />
+              <el-table-column prop="bizNo" label="业务单号" min-width="200" show-overflow-tooltip />
+              <el-table-column prop="remark" label="备注" min-width="160" show-overflow-tooltip />
+              <el-table-column prop="createTime" label="时间" width="170" />
+            </el-table>
+          </el-card>
+
+          <el-card v-if="rechargeEnabled" class="page-card" style="margin-top: 20px;" shadow="never">
+            <template #header>
+              <div class="card-header">
+                <span>充值记录</span>
+                <el-button type="text" @click="fetchRechargeOrders">刷新</el-button>
+              </div>
+            </template>
+            <el-table :data="rechargeOrders" style="width: 100%">
+              <el-table-column prop="rechargeNo" label="充值单号" min-width="200" show-overflow-tooltip />
+              <el-table-column prop="amount" label="金额" width="110">
+                <template #default="scope">¥{{ scope.row.amount }}</template>
+              </el-table-column>
+              <el-table-column prop="paymentMethod" label="支付方式" width="110" />
+              <el-table-column prop="statusText" label="状态" width="100" />
+              <el-table-column prop="createTime" label="创建时间" width="170" />
+              <el-table-column prop="paidTime" label="到账时间" width="170" />
+            </el-table>
+          </el-card>
+
+          <el-dialog v-model="rechargeDialogVisible" title="余额充值" width="420px">
+            <el-form label-width="90px">
+              <el-form-item label="充值金额">
+                <el-input-number v-model="rechargeForm.amountYuan" :min="1" :max="100000" :precision="2" :step="10" style="width: 100%" />
+              </el-form-item>
+              <el-form-item label="支付方式">
+                <el-radio-group v-model="rechargeForm.paymentMethod">
+                  <el-radio label="alipay">支付宝</el-radio>
+                  <el-radio label="wxpay">微信</el-radio>
+                  <el-radio label="qqpay">QQ钱包</el-radio>
+                </el-radio-group>
+              </el-form-item>
+            </el-form>
+            <template #footer>
+              <el-button @click="rechargeDialogVisible = false">取消</el-button>
+              <el-button type="primary" :loading="rechargeLoading" @click="submitRecharge">去支付</el-button>
+            </template>
+          </el-dialog>
         </div>
 
         <!-- 个人信息 -->
@@ -658,6 +760,10 @@
             <el-icon><ShoppingCart /></el-icon>
             <span>购买卡密</span>
           </el-menu-item>
+          <el-menu-item index="wallet">
+            <el-icon><Wallet /></el-icon>
+            <span>我的余额</span>
+          </el-menu-item>
           <el-menu-item index="profile">
             <el-icon><User /></el-icon>
             <span>个人信息</span>
@@ -676,7 +782,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { mockCardPrices, mockPurchaseHistory, mockPurchaseCard } from '../data/mockData.js'
-import { userProfileApi, cardApi, pricingApi, orderApi, statsApi, paymentApi, settingsApi } from '../services/api.js'
+import { userProfileApi, cardApi, pricingApi, orderApi, statsApi, paymentApi, settingsApi, walletApi } from '../services/api.js'
 import UserSettingsPage from './UserSettingsPage.vue'
 
 export default {
@@ -808,6 +914,12 @@ export default {
              oauthLoginTypes.qq = types.includes('qq')
              oauthLoginTypes.wx = types.includes('wx')
              oauthLoginTypes.alipay = types.includes('alipay')
+             epayEnabled.value = settingEnabled(res.data.payment_enabled)
+             balanceEnabled.value = settingEnabled(res.data.balance_enabled) && settingEnabled(res.data.balance_pay_enabled)
+             rechargeEnabled.value = settingEnabled(res.data.balance_enabled) && settingEnabled(res.data.balance_recharge_enabled)
+             if (!epayEnabled.value && balanceEnabled.value) {
+               paymentMethod.value = 'balance'
+             }
          }
        } catch (e) {
          console.error(e)
@@ -949,6 +1061,110 @@ export default {
     const paymentMethod = ref('alipay')
     const purchaseHistory = ref([])
     const purchaseLoading = ref(false)
+    const epayEnabled = ref(true)
+    const balanceEnabled = ref(false)
+    const wallet = reactive({ balanceCents: 0, balance: '0.00' })
+    const walletTransactions = ref([])
+    const walletLoading = ref(false)
+    const rechargeEnabled = ref(false)
+    const rechargeDialogVisible = ref(false)
+    const rechargeLoading = ref(false)
+    const rechargeOrders = ref([])
+    const rechargeForm = reactive({ amountYuan: 100, paymentMethod: 'alipay' })
+
+    const settingEnabled = (value) => value === true || value === 'true' || value === 1 || value === '1'
+
+    const fetchWallet = async () => {
+      try {
+        const res = await walletApi.getWallet()
+        if (res.success && res.data) {
+          wallet.balanceCents = Number(res.data.balanceCents || 0)
+          wallet.balance = res.data.balance || '0.00'
+        }
+      } catch (e) {
+        console.error('Failed to fetch wallet', e)
+      }
+    }
+
+    const fetchWalletTransactions = async () => {
+      walletLoading.value = true
+      try {
+        const res = await walletApi.getTransactions({ page: 1, size: 100 })
+        if (res.success && res.data) {
+          walletTransactions.value = (res.data.items || []).map(tx => ({
+            ...tx,
+            typeText: getWalletTxTypeText(tx.type),
+            createTime: formatDateTime(tx.createTime)
+          }))
+        }
+      } catch (e) {
+        console.error('Failed to fetch wallet transactions', e)
+        ElMessage.error('获取余额流水失败')
+      } finally {
+        walletLoading.value = false
+      }
+    }
+
+    const getWalletTxTypeText = (type) => {
+      const texts = { payment: '余额支付', refund: '退款', admin_adjust: '管理员调账', recharge: '余额充值' }
+      return texts[type] || type || '未知'
+    }
+
+    const getPaymentMethodText = (method) => {
+      const texts = { balance: '余额支付', alipay: '支付宝', wxpay: '微信', qqpay: 'QQ钱包' }
+      return texts[method] || method || '-'
+    }
+
+    const getRechargeStatusText = (status) => {
+      const texts = { pending: '待支付', processing: '处理中', completed: '已到账', failed: '失败', cancelled: '已取消' }
+      return texts[status] || status || '未知'
+    }
+
+    const fetchRechargeOrders = async () => {
+      if (!rechargeEnabled.value) return
+      try {
+        const res = await walletApi.getRechargeOrders({ page: 1, size: 50 })
+        if (res.success && res.data) {
+          rechargeOrders.value = (res.data.items || []).map(item => ({
+            ...item,
+            amount: (Number(item.amountCents || 0) / 100).toFixed(2),
+            statusText: getRechargeStatusText(item.status),
+            createTime: formatDateTime(item.createTime),
+            paidTime: item.paidTime ? formatDateTime(item.paidTime) : '-'
+          }))
+        }
+      } catch (e) {
+        console.error('Failed to fetch recharge orders', e)
+      }
+    }
+
+    const openRechargeDialog = () => {
+      rechargeForm.amountYuan = 100
+      rechargeForm.paymentMethod = 'alipay'
+      rechargeDialogVisible.value = true
+    }
+
+    const submitRecharge = async () => {
+      const amountCents = Math.round(Number(rechargeForm.amountYuan || 0) * 100)
+      if (amountCents < 100) {
+        ElMessage.warning('最低充值 1 元')
+        return
+      }
+      rechargeLoading.value = true
+      try {
+        const res = await walletApi.createRecharge(amountCents, rechargeForm.paymentMethod)
+        if (res.success && res.data && res.data.payUrl) {
+          window.location.href = res.data.payUrl
+          return
+        }
+        ElMessage.error(res.message || '创建充值订单失败')
+      } catch (e) {
+        console.error('Failed to create recharge', e)
+        ElMessage.error(e.message || '创建充值订单失败')
+      } finally {
+        rechargeLoading.value = false
+      }
+    }
 
     const fetchOrders = async () => {
         try {
@@ -1096,6 +1312,8 @@ export default {
         fetchPricing();
         fetchSocialBindings();
         fetchOAuthSettings();
+        fetchWallet();
+        fetchRechargeOrders();
         
         // Check if returned from payment with success
         // Use window.location.hash to parse params in hash mode
@@ -1141,6 +1359,14 @@ export default {
                      }
                  }
              });
+        }
+
+        const hashQueryForRecharge = window.location.hash.includes('?') ? window.location.hash.split('?')[1] : '';
+        const rechargeStatus = urlParams.get('recharge') || new URLSearchParams(hashQueryForRecharge).get('recharge');
+        if (rechargeStatus === 'success') {
+             ElMessage.success('充值支付已提交，到账后余额将自动更新');
+             fetchWallet();
+             fetchRechargeOrders();
         }
     })
 
@@ -1299,8 +1525,14 @@ export default {
         )
         
         purchaseLoading.value = true
-        ElMessage.info('正在处理支付...')
-        
+        ElMessage.info(paymentMethod.value === 'balance' ? '正在使用余额支付...' : '正在处理支付...')
+
+        if (paymentMethod.value === 'balance' && wallet.balanceCents < Math.round(totalPrice * 100)) {
+          ElMessage.warning('余额不足，请联系管理员充值')
+          purchaseLoading.value = false
+          return
+        }
+
         const createOrderData = {
           userId: userInfo.id || 1, // Fallback for dev
           username: userInfo.username,
@@ -1313,8 +1545,35 @@ export default {
         }
 
         const result = await orderApi.createOrder(createOrderData)
-        
+
         if (result.success) {
+          if (paymentMethod.value === 'balance') {
+            const payResult = await walletApi.payWithBalance(result.data.order_id)
+            if (!payResult.success) {
+              throw new Error(payResult.message || '余额支付失败')
+            }
+            ElMessage.success('余额支付成功')
+            await Promise.all([fetchOrders(), fetchWallet(), fetchWalletTransactions()])
+            if (cardType === 'time') {
+              selectedTimeCard.value = null
+              timeCardQuantity.value = 1
+            } else {
+              selectedCountCard.value = null
+              countCardQuantity.value = 1
+            }
+            ElMessageBox.alert(
+              `订单号：${result.data.order_id}\n支付成功！\n支付金额：¥${result.data.total_price}\n剩余余额：¥${payResult.data.balance}\n\n您可以在“我的卡密”中查看和使用卡密。`,
+              '购买成功',
+              {
+                confirmButtonText: '查看卡密',
+                type: 'success',
+                callback: () => {
+                  activeMenu.value = 'my-cards'
+                }
+              }
+            )
+            return
+          }
           if (result.paymentUrl) {
             // Redirect to payment
              ElMessage.success('订单创建成功，正在跳转支付...');
@@ -1386,7 +1645,7 @@ export default {
 
     const viewOrderDetail = (order) => {
       ElMessageBox.alert(
-        `订单号：${order.orderNo}\n卡密类型：${order.cardType === 'time' ? '时间卡' : '次数卡'}\n规格：${order.specification}\n数量：${order.quantity}\n总价：¥${order.totalPrice}\n购买时间：${order.purchaseTime}`,
+        `订单号：${order.orderNo}\n卡密类型：${order.cardType === 'time' ? '时间卡' : '次数卡'}\n规格：${order.specification}\n数量：${order.quantity}\n总价：¥${order.totalPrice}\n支付方式：${getPaymentMethodText(order.paymentMethod)}\n购买时间：${order.purchaseTime}`,
         '订单详情',
         {
           confirmButtonText: '确定'
@@ -1418,6 +1677,22 @@ export default {
         paymentMethod,
         purchaseHistory,
         purchaseLoading,
+        epayEnabled,
+        balanceEnabled,
+        wallet,
+        walletTransactions,
+        walletLoading,
+        fetchWallet,
+        fetchWalletTransactions,
+        getPaymentMethodText,
+        rechargeEnabled,
+        rechargeDialogVisible,
+        rechargeLoading,
+        rechargeOrders,
+        rechargeForm,
+        fetchRechargeOrders,
+        openRechargeDialog,
+        submitRecharge,
         handleMenuSelect,
         queryCard,
         getStatusType,
@@ -1456,7 +1731,7 @@ export default {
 
 <style scoped>
 .user-page {
-  height: 100vh;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
 }
@@ -1527,7 +1802,7 @@ export default {
 /* 主容器 */
 .main-container {
   flex: 1;
-  height: calc(100vh - 60px);
+  min-height: 0;
 }
 
 /* 侧边栏 */
@@ -1566,6 +1841,12 @@ export default {
 
 .content-section {
   max-width: 1200px;
+  margin: 0 auto;
+}
+
+.card-query-input {
+  width: 100%;
+  max-width: 300px;
 }
 
 .section-header {
@@ -1726,6 +2007,24 @@ export default {
   
   .main-content {
     padding: 10px;
+  }
+
+  .card-query-input {
+    max-width: none;
+  }
+
+  .pagination-wrapper {
+    text-align: center;
+  }
+
+  :deep(.el-pagination__sizes),
+  :deep(.el-pagination__jump) {
+    display: none;
+  }
+
+  :deep(.el-descriptions__content),
+  :deep(.el-descriptions__label) {
+    word-break: break-all;
   }
   
   .stats-row .el-col {

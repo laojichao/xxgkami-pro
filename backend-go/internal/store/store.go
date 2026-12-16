@@ -31,12 +31,17 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		if dir := filepath.Dir(dsn); dir != "." && dir != "" {
 			_ = os.MkdirAll(dir, 0o755)
 		}
-		dialector = sqlite.Open(dsn)
-	} else {
+		dialector = sqlite.Open(withSQLitePragmas(dsn))
+	} else if cfg.DBDriver == "mysql" {
+		if strings.TrimSpace(cfg.DBDSN) == "" {
+			return nil, fmt.Errorf("DB_DSN is required when DB_DRIVER=mysql; refusing to use a built-in root credential")
+		}
 		if err := ensureMySQLDatabase(cfg.DBDSN); err != nil {
 			return nil, fmt.Errorf("create database: %w", err)
 		}
 		dialector = mysql.Open(cfg.DBDSN)
+	} else {
+		return nil, fmt.Errorf("unsupported DB_DRIVER %q (want mysql or sqlite)", cfg.DBDriver)
 	}
 
 	db, err := gorm.Open(dialector, &gorm.Config{
@@ -54,11 +59,25 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		ensureIndexes(db)
 	}
 	if cfg.Seed {
-		if err := Seed(db); err != nil {
+		if err := Seed(db, SeedOptions{AdminPassword: cfg.SeedAdminPassword}); err != nil {
 			return nil, fmt.Errorf("seed: %w", err)
 		}
 	}
 	return db, nil
+}
+
+// withSQLitePragmas adds a generous busy timeout and WAL mode to SQLite DSNs.
+// The application may still face short write contention in development, so
+// wallet transactions also retry SQLITE_BUSY a few times in the service layer.
+func withSQLitePragmas(dsn string) string {
+	if strings.Contains(dsn, "_pragma=busy_timeout") {
+		return dsn
+	}
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	return dsn + sep + "_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
 }
 
 // ensureMySQLDatabase makes a fresh MySQL install work without a manual
@@ -79,7 +98,18 @@ func ensureMySQLDatabase(dsn string) error {
 		return err
 	}
 	defer conn.Close()
-	_, err = conn.Exec("CREATE DATABASE IF NOT EXISTS `" + strings.ReplaceAll(dbName, "`", "``") + "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")
+	// MariaDB/MySQL 5.6/5.7 do not know utf8mb4_0900_ai_ci, so pick the
+	// collation from the server version instead of failing fresh installs.
+	collation := "utf8mb4_0900_ai_ci"
+	var version string
+	if err := conn.QueryRow("SELECT VERSION()").Scan(&version); err == nil {
+		major := 0
+		fmt.Sscanf(version, "%d", &major)
+		if major > 0 && major < 8 {
+			collation = "utf8mb4_general_ci"
+		}
+	}
+	_, err = conn.Exec("CREATE DATABASE IF NOT EXISTS `" + strings.ReplaceAll(dbName, "`", "``") + "` CHARACTER SET utf8mb4 COLLATE " + collation)
 	return err
 }
 
@@ -91,7 +121,9 @@ func allModels() []any {
 		&model.SocialUser{}, &model.VerificationCode{}, &model.UserSession{},
 		&model.OperationLog{}, &model.MaintenanceSettings{}, &model.ApiKeyMachineSpecRedemption{},
 		&model.Plugin{}, &model.BlockchainBlock{}, &model.Tenant{}, &model.OAuthClient{},
-		&model.ApiRequestLog{},
+		&model.OAuthState{}, &model.ApiRequestLog{},
+		&model.UserWallet{}, &model.WalletTransaction{},
+		&model.RechargeOrder{},
 	}
 }
 
@@ -114,8 +146,25 @@ func ensureIndexes(db *gorm.DB) {
 	}
 }
 
+// SeedOptions controls optional demo/administrator seeding. The administrator
+// is created only when AdminPassword is explicitly provided; there is no
+// built-in username/password pair.
+type SeedOptions struct {
+	AdminPassword string
+}
+
 // Seed inserts the default settings and demo data on a fresh installation.
-func Seed(db *gorm.DB) error {
+// Callers that need a default administrator must pass a non-empty
+// SeedOptions.AdminPassword; otherwise the administrator step is skipped.
+func Seed(db *gorm.DB, opts ...SeedOptions) error {
+	options := SeedOptions{}
+	if len(opts) > 0 {
+		options = opts[0]
+	}
+	return seed(db, options)
+}
+
+func seed(db *gorm.DB, opts SeedOptions) error {
 	now := time.Now()
 
 	defaults := map[string]string{
@@ -132,8 +181,10 @@ func Seed(db *gorm.DB) error {
 		"systemName":       "XXG卡密系统", "systemDescription": "专业的卡密管理系统",
 		"defaultLanguage": "zh-CN", "timezone": "Asia/Shanghai", "autoBackup": "true",
 		"backupFrequency": "daily", "backupRetention": "8", "dataCompression": "true",
-		"payment_enabled": "true", "epay_api_url": "https://www.ezfpy.cn/", "epay_pid": "F2338",
+		"payment_enabled": "false", "epay_api_url": "https://www.ezfpy.cn/", "epay_pid": "F2338",
 		"epay_key": "", "epay_notify_url": "", "epay_return_url": "", "site_url": "http://localhost:5173",
+		"balance_enabled": "false", "balance_pay_enabled": "false", "balance_recharge_enabled": "false",
+		"balance_admin_adjust_limit_cents": "10000000", "balance_max_cents": "0",
 		"oauth_url": "https://baoxian18.com", "oauth_appid": "", "oauth_appkey": "",
 		"oauth_login_types": "qq,wx,alipay", "oauth_callback_domain": "",
 		"qqLogin": "false", "authenticatorLogin": "false", "aggregatedLogin": "false",
@@ -150,6 +201,19 @@ func Seed(db *gorm.DB) error {
 			}
 		}
 	}
+	// Payment is only usable when all three gateway fields are present. Report a
+	// clear warning for existing installations whose payment_enabled flag was
+	// left on while the gateway credentials are incomplete.
+	var settingRows []model.Setting
+	db.Where("name IN ?", []string{"payment_enabled", "epay_key", "epay_pid", "epay_api_url"}).Find(&settingRows)
+	paymentValues := map[string]string{}
+	for _, row := range settingRows {
+		paymentValues[row.Name] = row.Value
+	}
+	if paymentValues["payment_enabled"] == "true" &&
+		(strings.TrimSpace(paymentValues["epay_key"]) == "" || strings.TrimSpace(paymentValues["epay_pid"]) == "" || strings.TrimSpace(paymentValues["epay_api_url"]) == "") {
+		log.Println("[seed] warning: payment_enabled=true but epay_key/epay_pid/epay_api_url is incomplete; payment will stay disabled until configured")
+	}
 
 	// Default tenant.
 	var tenantCount int64
@@ -158,13 +222,23 @@ func Seed(db *gorm.DB) error {
 		db.Create(&model.Tenant{Name: "XXG 卡密", Code: "default", Plan: "enterprise", Status: 1, CreateTime: &now})
 	}
 
-	// Default administrator: admin / admin123 (change after first login).
+	// Default administrator: only when an explicit one-time password was
+	// supplied (cmd/install or SEED_ADMIN_PASSWORD). Never log credentials.
 	var adminCount int64
 	db.Model(&model.Admin{}).Count(&adminCount)
 	if adminCount == 0 {
-		hash, _ := bcrypt.GenerateFromPassword([]byte("admin123"), bcrypt.DefaultCost)
-		db.Create(&model.Admin{Username: "admin", Password: string(hash), Email: "admin@example.com", Role: "super_admin", TenantID: 1, CreateTime: &now})
-		log.Println("[seed] created default administrator: admin / admin123")
+		if strings.TrimSpace(opts.AdminPassword) == "" {
+			log.Println("[seed] warning: no administrator created; set SEED_ADMIN_PASSWORD or run cmd/install -admin <name> -password <password>")
+		} else {
+			hash, err := bcrypt.GenerateFromPassword([]byte(opts.AdminPassword), bcrypt.DefaultCost)
+			if err != nil {
+				return fmt.Errorf("hash seed administrator password: %w", err)
+			}
+			if err := db.Create(&model.Admin{Username: "admin", Password: string(hash), Email: "admin@example.com", Role: "super_admin", TenantID: 1, CreateTime: &now}).Error; err != nil {
+				return fmt.Errorf("create seed administrator: %w", err)
+			}
+			log.Println("[seed] created administrator user \"admin\" with the configured one-time password; change it after first login")
+		}
 	}
 
 	// Pricing.

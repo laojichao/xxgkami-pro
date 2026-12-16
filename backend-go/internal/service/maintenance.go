@@ -150,15 +150,22 @@ func (s *BackupService) portableDump(path string) error {
 				if i := strings.LastIndex(addr, ":"); i > 0 {
 					host, port = addr[:i], addr[i+1:]
 				}
-				args = append(args, "-h", host, "-P", port, "-u", user, "-p"+pass, db)
-				cmd := exec.Command("mysqldump", args...)
-				out, err := os.Create(path)
-				if err == nil {
-					cmd.Stdout = out
-					runErr := cmd.Run()
-					out.Close()
-					if runErr == nil {
-						return nil
+				// Never pass the password as a command-line argument: process
+				// listings are world-readable on many systems. Use a 0600
+				// defaults-extra-file and remove it immediately after.
+				cnf, cnfErr := writeMySQLDefaultsFile(user, pass, host, port)
+				if cnfErr == nil {
+					defer os.Remove(cnf)
+					args = append(args, "--defaults-extra-file="+cnf, db)
+					cmd := exec.Command("mysqldump", args...)
+					out, err := os.Create(path)
+					if err == nil {
+						cmd.Stdout = out
+						runErr := cmd.Run()
+						out.Close()
+						if runErr == nil {
+							return nil
+						}
 					}
 				}
 			}
@@ -253,6 +260,34 @@ func sqlLiteral(v any) string {
 
 // parseMySQLDSN extracts user/password/address/database from a go-sql-driver
 // style DSN such as root:pass@tcp(127.0.0.1:3306)/kami?charset=utf8mb4.
+// writeMySQLDefaultsFile creates a 0600 MySQL option file for mysqldump so
+// credentials never appear in the process list.
+func writeMySQLDefaultsFile(user, pass, host, port string) (string, error) {
+	f, err := os.CreateTemp("", ".xxgkami-my-*.cnf")
+	if err != nil {
+		return "", err
+	}
+	name := f.Name()
+	if err := f.Chmod(0o600); err != nil {
+		f.Close()
+		os.Remove(name)
+		return "", err
+	}
+	esc := func(v string) string {
+		return strings.NewReplacer("\\", "\\\\", "\"", "\\\"", "\n", "\\n", "\r", "\\r").Replace(v)
+	}
+	_, werr := fmt.Fprintf(f, "[client]\nuser=\"%s\"\npassword=\"%s\"\nhost=\"%s\"\nport=\"%s\"\n", esc(user), esc(pass), esc(host), esc(port))
+	cerr := f.Close()
+	if werr != nil || cerr != nil {
+		os.Remove(name)
+		if werr != nil {
+			return "", werr
+		}
+		return "", cerr
+	}
+	return name, nil
+}
+
 func parseMySQLDSN(dsn string) (user, pass, addr, db string, ok bool) {
 	at := strings.LastIndex(dsn, "@")
 	if at < 0 {

@@ -39,6 +39,9 @@ func (m *JWTManager) Sign(claims JWTClaims, subject string, ttl time.Duration) (
 	payload["iss"] = m.Issuer
 	payload["iat"] = now.Unix()
 	payload["exp"] = now.Add(ttl).Unix()
+	// A random JWT ID guarantees that two tokens issued in the same second
+	// (for example an access/refresh rotation) are never byte-identical.
+	payload["jti"] = RandomHex(16)
 
 	hb, _ := json.Marshal(header)
 	pb, _ := json.Marshal(payload)
@@ -56,6 +59,24 @@ func (m *JWTManager) Parse(token string) (JWTClaims, error) {
 		return nil, errors.New("invalid token format")
 	}
 	enc := base64.RawURLEncoding
+
+	// Pin the algorithm before verifying the signature. Accepting the header's
+	// alg value here would enable algorithm-confusion attacks.
+	hb, err := enc.DecodeString(parts[0])
+	if err != nil {
+		return nil, errors.New("invalid token header")
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Typ string `json:"typ"`
+	}
+	if err := json.Unmarshal(hb, &header); err != nil {
+		return nil, errors.New("invalid token header")
+	}
+	if header.Alg != "HS256" {
+		return nil, errors.New("unsupported token algorithm")
+	}
+
 	unsigned := parts[0] + "." + parts[1]
 	mac := hmac.New(sha256.New, m.Secret)
 	mac.Write([]byte(unsigned))
@@ -70,6 +91,9 @@ func (m *JWTManager) Parse(token string) (JWTClaims, error) {
 	var claims JWTClaims
 	if err := json.Unmarshal(pb, &claims); err != nil {
 		return nil, err
+	}
+	if ClaimString(claims, "iss") != m.Issuer {
+		return nil, errors.New("invalid token issuer")
 	}
 	exp, ok := claims["exp"].(float64)
 	if !ok || time.Now().Unix() > int64(exp) {

@@ -2,13 +2,12 @@ package handler
 
 import (
 	"io"
-	"path/filepath"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
 	"xxgkami/backend/internal/model"
 	"xxgkami/backend/internal/service"
+	"xxgkami/backend/internal/util"
 )
 
 func (h *Handler) currentUserID(c *gin.Context) uint {
@@ -78,9 +77,8 @@ func (h *Handler) UploadAvatar(c *gin.Context) {
 		HandleError(c, err)
 		return
 	}
-	ext := strings.ToLower(filepath.Ext(file.Filename))
-	if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".gif" && ext != ".webp" {
-		Fail(c, 400, "仅支持 JPG/PNG/GIF/WEBP 格式")
+	if _, err := util.ValidateImage(data); err != nil {
+		Fail(c, 400, err.Error())
 		return
 	}
 	url, err := service.NewUserService(h.Core).SaveAvatar(id, file.Filename, data)
@@ -88,6 +86,7 @@ func (h *Handler) UploadAvatar(c *gin.Context) {
 		HandleError(c, err)
 		return
 	}
+	c.Header("X-Content-Type-Options", "nosniff")
 	c.JSON(200, gin.H{"success": true, "url": url, "message": "头像上传成功"})
 }
 

@@ -934,6 +934,7 @@ const resetForm = () => {
 /* ======================== 用户登录主题 ======================== */
 .login-container {
   min-height: 100vh;
+  min-height: 100dvh;
   background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
   display: flex;
   align-items: center;
@@ -1276,6 +1277,7 @@ const resetForm = () => {
   justify-content: center;
   z-index: 1000;
   padding: 1rem;
+  overflow-y: auto;
 }
 
 .modal-content {
@@ -1283,7 +1285,17 @@ const resetForm = () => {
   border-radius: 4px;
   width: 100%;
   max-width: 400px;
+  max-height: calc(100vh - 2rem);
+  display: flex;
+  flex-direction: column;
   box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+}
+
+.modal-body {
+  padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
 }
 
 .modal-header {

@@ -22,12 +22,12 @@
             <div class="stat-label">{{ item.label }}</div>
           </div>
         </div>
-        <el-table :data="trend" class="data-table" height="360">
-          <el-table-column prop="date" label="日期" width="140" />
-          <el-table-column prop="newUsers" label="新增用户" width="110" />
-          <el-table-column prop="newCards" label="新增卡密" width="110" />
-          <el-table-column prop="usedCards" label="核销次数" width="110" />
-          <el-table-column prop="revenue" label="收入（元）" />
+        <el-table :data="trend" class="data-table" max-height="360">
+          <el-table-column prop="date" label="日期" min-width="150" />
+          <el-table-column prop="newUsers" label="新增用户" min-width="140" align="center" />
+          <el-table-column prop="newCards" label="新增卡密" min-width="140" align="center" />
+          <el-table-column prop="usedCards" label="核销次数" min-width="140" align="center" />
+          <el-table-column prop="revenue" label="收入（元）" min-width="150" align="right" />
         </el-table>
       </el-tab-pane>
 
@@ -74,16 +74,16 @@
           <el-tag type="info" effect="plain">支持事件：{{ hookText }}</el-tag>
         </div>
         <el-table :data="plugins" class="data-table">
-          <el-table-column prop="name" label="插件名称" width="180" />
-          <el-table-column prop="version" label="版本" width="100" />
+          <el-table-column prop="name" label="插件名称" width="150" />
+          <el-table-column prop="version" label="版本" width="90" />
           <el-table-column prop="description" label="描述" />
-          <el-table-column prop="hookEvents" label="监听事件" width="220" />
-          <el-table-column label="状态" width="100">
+          <el-table-column prop="hookEvents" label="监听事件" width="170" />
+          <el-table-column label="状态" width="90">
             <template #default="{ row }">
               <el-switch :model-value="row.status === 1" @change="togglePlugin(row)" />
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="140">
+          <el-table-column label="操作" width="110">
             <template #default="{ row }">
               <el-button link type="danger" @click="deletePlugin(row)">删除</el-button>
             </template>
@@ -100,7 +100,7 @@
             {{ chainVerify.valid ? '链路完整' : '链路异常：' + chainVerify.message }}
           </el-tag>
         </div>
-        <el-table :data="blocks" class="data-table" height="420">
+        <el-table :data="blocks" class="data-table" max-height="420">
           <el-table-column prop="height" label="高度" width="80" />
           <el-table-column prop="hash" label="哈希" show-overflow-tooltip />
           <el-table-column prop="prevHash" label="前序哈希" show-overflow-tooltip />
@@ -124,7 +124,7 @@
                 <span v-else class="muted">无</span>
               </template>
             </el-table-column>
-            <el-table-column prop="title" label="标题" width="220" />
+            <el-table-column prop="title" label="标题" width="180" />
             <el-table-column prop="description" label="描述" show-overflow-tooltip />
             <el-table-column prop="sortOrder" label="排序" width="80" />
             <el-table-column label="状态" width="90">
@@ -132,7 +132,7 @@
                 <el-switch :model-value="row.status === 1" @change="toggleSlide(row)" />
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="150">
+            <el-table-column label="操作" width="120">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openSlide(row)">编辑</el-button>
                 <el-button link type="danger" @click="deleteSlide(row)">删除</el-button>
@@ -143,8 +143,8 @@
         <el-card shadow="never">
           <template #header>首页功能特性</template>
           <el-table :data="features" class="data-table">
-            <el-table-column prop="icon" label="图标" width="170" />
-            <el-table-column prop="title" label="标题" width="180" />
+            <el-table-column prop="icon" label="图标" width="150" />
+            <el-table-column prop="title" label="标题" width="160" />
             <el-table-column prop="description" label="描述" show-overflow-tooltip />
             <el-table-column prop="sortOrder" label="排序" width="80" />
             <el-table-column label="状态" width="90">
@@ -152,7 +152,7 @@
                 <el-switch :model-value="row.status === 1" @change="toggleFeature(row)" />
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="150">
+            <el-table-column label="操作" width="120">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openFeature(row)">编辑</el-button>
                 <el-button link type="danger" @click="deleteFeature(row)">删除</el-button>
@@ -169,7 +169,7 @@
           <el-button @click="clientDialog = true">创建 OAuth 应用</el-button>
         </div>
         <el-row :gutter="20">
-          <el-col :span="12">
+          <el-col :xs="24" :sm="24" :md="12">
             <el-card shadow="never">
               <template #header>租户</template>
               <el-table :data="tenants">
@@ -180,7 +180,7 @@
               </el-table>
             </el-card>
           </el-col>
-          <el-col :span="12">
+          <el-col :xs="24" :sm="24" :md="12">
             <el-card shadow="never">
               <template #header>OAuth 应用</template>
               <el-table :data="clients">
@@ -194,7 +194,7 @@
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog v-model="pluginDialog" title="安装插件" width="520px">
+    <el-dialog v-model="pluginDialog" title="安装插件" width="min(520px, 92vw)">
       <el-form :model="pluginForm" label-width="100px">
         <el-form-item label="名称"><el-input v-model="pluginForm.name" /></el-form-item>
         <el-form-item label="版本"><el-input v-model="pluginForm.version" placeholder="1.0.0" /></el-form-item>
@@ -212,7 +212,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="slideDialog" :title="slideForm.id ? '编辑轮播' : '新建轮播'" width="540px">
+    <el-dialog v-model="slideDialog" :title="slideForm.id ? '编辑轮播' : '新建轮播'" width="min(540px, 92vw)">
       <el-form :model="slideForm" label-width="90px">
         <el-form-item label="标题"><el-input v-model="slideForm.title" /></el-form-item>
         <el-form-item label="描述"><el-input v-model="slideForm.description" type="textarea" /></el-form-item>
@@ -233,7 +233,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="featureDialog" :title="featureForm.id ? '编辑功能' : '新建功能'" width="540px">
+    <el-dialog v-model="featureDialog" :title="featureForm.id ? '编辑功能' : '新建功能'" width="min(540px, 92vw)">
       <el-form :model="featureForm" label-width="90px">
         <el-form-item label="图标"><el-input v-model="featureForm.icon" placeholder="例如 fas fa-shield-alt" /></el-form-item>
         <el-form-item label="标题"><el-input v-model="featureForm.title" /></el-form-item>
@@ -247,7 +247,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="tenantDialog" title="新建租户" width="420px">
+    <el-dialog v-model="tenantDialog" title="新建租户" width="min(420px, 92vw)">
       <el-form :model="tenantForm" label-width="80px">
         <el-form-item label="名称"><el-input v-model="tenantForm.name" /></el-form-item>
         <el-form-item label="编码"><el-input v-model="tenantForm.code" /></el-form-item>
@@ -265,7 +265,7 @@
       </template>
     </el-dialog>
 
-    <el-dialog v-model="clientDialog" title="创建 OAuth 应用" width="480px">
+    <el-dialog v-model="clientDialog" title="创建 OAuth 应用" width="min(480px, 92vw)">
       <el-form :model="clientForm" label-width="100px">
         <el-form-item label="应用名"><el-input v-model="clientForm.name" /></el-form-item>
         <el-form-item label="回调地址"><el-input v-model="clientForm.redirectUris" placeholder="https://example.com/callback" /></el-form-item>
@@ -552,10 +552,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.advanced-page { padding: 24px; }
+.advanced-page { padding: 0; }
 .page-header h2 { margin: 0 0 6px; font-size: 24px; color: #1f2937; }
 .page-header p { margin: 0 0 18px; color: #6b7280; font-size: 14px; }
-.advanced-tabs { background: #fff; border-radius: 12px; padding: 18px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.advanced-tabs { background: #fff; border-radius: 12px; padding: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 .toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin-bottom: 18px; }
 .stat-card { background: linear-gradient(135deg, #eff6ff, #f8fafc); border: 1px solid #e5e7eb; border-radius: 10px; padding: 16px; }
@@ -563,7 +563,7 @@ onMounted(() => {
 .stat-label { margin-top: 4px; color: #6b7280; font-size: 13px; }
 .data-table { width: 100%; }
 .ai-layout { display: grid; grid-template-columns: 2fr 1fr; gap: 18px; }
-.ai-chat-card { border: 1px solid #e5e7eb; border-radius: 12px; display: flex; flex-direction: column; height: 480px; }
+.ai-chat-card { border: 1px solid #e5e7eb; border-radius: 12px; display: flex; flex-direction: column; height: min(480px, 60vh); }
 .chat-messages { flex: 1; overflow-y: auto; padding: 16px; background: #f9fafb; }
 .chat-msg { display: flex; margin-bottom: 10px; }
 .chat-msg.user { justify-content: flex-end; }

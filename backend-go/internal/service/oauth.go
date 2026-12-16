@@ -42,9 +42,18 @@ func (s *OAuthService) config() (apiURL, appID, appKey, callbackDomain string) {
 	return
 }
 
-func (s *OAuthService) GetLoginURL(providerType string) (string, error) {
+func (s *OAuthService) GetLoginURL(providerType string, bindUserID uint) (string, error) {
 	apiURL, appID, appKey, callbackDomain := s.config()
-	state := util.RandomHex(16)
+	state := util.RandomHex(32)
+	now := time.Now()
+	// Best-effort cleanup so the state table does not grow without bound.
+	s.Core.DB.Where("expires_at < ?", now).Delete(&model.OAuthState{})
+	if err := s.Core.DB.Create(&model.OAuthState{
+		State: state, Provider: providerType, BindUserID: bindUserID,
+		ExpiresAt: now.Add(10 * time.Minute), CreateTime: now,
+	}).Error; err != nil {
+		return "", NewAppError(500, "创建登录状态失败")
+	}
 	query := url.Values{
 		"act": {"login"}, "appid": {appID}, "appkey": {appKey}, "type": {providerType},
 		"redirect_uri": {callbackDomain + "/api/oauth/callback"}, "state": {state},
@@ -71,7 +80,28 @@ func (s *OAuthService) GetLoginURL(providerType string) (string, error) {
 	return parsed.URL, nil
 }
 
-func (s *OAuthService) HandleCallback(providerType, code string) (map[string]any, error) {
+func (s *OAuthService) HandleCallback(providerType, code, state, ip, userAgent string) (map[string]any, error) {
+	state = strings.TrimSpace(state)
+	if state == "" {
+		return nil, NewAppError(400, "OAuth state 缺失")
+	}
+	var oauthState model.OAuthState
+	now := time.Now()
+	err := s.Core.DB.Where("state = ? AND provider = ? AND used = ? AND expires_at > ?", state, providerType, false, now).
+		First(&oauthState).Error
+	if err != nil {
+		return nil, NewAppError(400, "OAuth state 无效或已过期")
+	}
+	// Atomic single-use consumption; a replay loses this update and is rejected.
+	res := s.Core.DB.Model(&model.OAuthState{}).
+		Where("id = ? AND used = ?", oauthState.ID, false).
+		Update("used", true)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected != 1 {
+		return nil, NewAppError(400, "OAuth state 已被使用")
+	}
 	apiURL, appID, appKey, _ := s.config()
 	query := url.Values{"act": {"callback"}, "appid": {appID}, "appkey": {appKey}, "code": {code}}
 	req, _ := http.NewRequest(http.MethodGet, apiURL+"/connect.php?"+query.Encode(), nil)
@@ -95,24 +125,53 @@ func (s *OAuthService) HandleCallback(providerType, code string) (map[string]any
 	}
 	var social model.SocialUser
 	err = s.Core.DB.Where("social_uid = ? AND social_type = ?", parsed.SocialUID, providerType).First(&social).Error
+	if err == nil && oauthState.BindUserID > 0 && social.UserID != oauthState.BindUserID {
+		return nil, NewAppError(400, "该社交账号已绑定其他用户")
+	}
 	if err != nil {
-		registerToken, err := s.Core.JWT.Sign(util.JWTClaims{
+		claims := util.JWTClaims{
 			"socialUid": parsed.SocialUID, "socialType": providerType, "nickname": parsed.Nickname,
-		}, "register", 10*time.Minute)
+		}
+		if oauthState.BindUserID > 0 {
+			claims["bindUserId"] = oauthState.BindUserID
+		}
+		registerToken, err := s.Core.JWT.Sign(claims, "register", 10*time.Minute)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"needRegister": true, "registerToken": registerToken, "nickname": parsed.Nickname}, nil
 	}
+	if oauthState.BindUserID > 0 {
+		return map[string]any{"bound": true}, nil
+	}
 	var user model.User
 	if err := s.Core.DB.First(&user, social.UserID).Error; err != nil {
 		return nil, NewAppError(400, "绑定的用户不存在")
 	}
-	access, _ := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
-	refresh, _ := s.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
-	now := time.Now()
-	s.Core.DB.Model(&user).Updates(map[string]any{"last_login_time": now, "last_login_ip": "127.0.0.1",
-		"login_count": user.LoginCount + 1, "access_token": access, "refresh_token": refresh})
+	access, err := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if err != nil {
+		return nil, err
+	}
+	refresh, err := s.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if err != nil {
+		return nil, err
+	}
+	if err := s.Core.DB.Model(&user).Updates(map[string]any{
+		"last_login_time": now, "last_login_ip": ip,
+		"login_count": user.LoginCount + 1, "access_token": access, "refresh_token": refresh,
+	}).Error; err != nil {
+		return nil, err
+	}
+	sessionToken := util.RandomHex(32)
+	if err := s.Core.DB.Create(&model.UserSession{
+		UserID: user.ID, SessionToken: sessionToken, RefreshTokenHash: util.SHA256Hex(refresh),
+		DeviceInfo: "OAuth", IPAddress: ip, UserAgent: userAgent,
+		ExpiresAt: now.Add(s.Core.JWT.RefreshTTL), CreateTime: &now, LastActivity: &now,
+	}).Error; err != nil {
+		// Session bookkeeping must not turn a successful OAuth login into a
+		// failure; refresh tokens still work through the users table.
+		_ = err
+	}
 	return map[string]any{"token": access, "refreshToken": refresh, "userInfo": map[string]any{
 		"id": user.ID, "username": user.Username, "nickname": user.Nickname, "email": user.Email,
 		"avatar": user.Avatar, "role": "user",

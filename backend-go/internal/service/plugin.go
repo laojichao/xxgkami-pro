@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"log"
-	"net/http"
 	"strings"
 	"time"
 
 	"xxgkami/backend/internal/model"
+	"xxgkami/backend/internal/util"
 )
 
 // PluginService implements the roadmap "插件系统": a hook-based extension
@@ -27,6 +27,11 @@ func (p *PluginService) List() []model.Plugin {
 func (p *PluginService) Create(req model.PluginRequest) (*model.Plugin, error) {
 	if req.Name == "" {
 		return nil, NewAppError(400, "插件名称不能为空")
+	}
+	if req.EntryURL != "" {
+		if _, err := util.ValidateOutboundURL(req.EntryURL); err != nil {
+			return nil, NewAppError(400, "插件入口地址不合法: "+err.Error())
+		}
 	}
 	now := time.Now()
 	status := 1
@@ -61,6 +66,9 @@ func (p *PluginService) Update(id uint, req model.PluginRequest) error {
 		updates["author"] = req.Author
 	}
 	if req.EntryURL != "" {
+		if _, err := util.ValidateOutboundURL(req.EntryURL); err != nil {
+			return NewAppError(400, "插件入口地址不合法: "+err.Error())
+		}
 		updates["entry_url"] = req.EntryURL
 	}
 	if req.HookEvents != nil {
@@ -103,7 +111,7 @@ func (p *PluginService) Dispatch(event string, payload map[string]any) {
 		}
 		body, _ := json.Marshal(map[string]any{"event": event, "timestamp": time.Now().Unix(), "data": payload})
 		go func(url string, data []byte) {
-			client := &http.Client{Timeout: 5 * time.Second}
+			client := util.NewSafeHTTPClient(5 * time.Second)
 			resp, err := client.Post(url, "application/json", bytes.NewReader(data))
 			if err != nil {
 				log.Printf("[plugin] dispatch to %s failed: %v", url, err)

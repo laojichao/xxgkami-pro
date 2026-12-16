@@ -182,6 +182,18 @@ onMounted(() => {
   font-size: 0.9rem;
 }
 
+@media (max-width: 768px) {
+  .maintenance-card {
+    padding: 1rem;
+  }
+
+  .status-section {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1rem;
+  }
+}
+
 /* Switch Toggle */
 .switch {
   position: relative;

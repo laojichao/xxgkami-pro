@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"xxgkami/backend/internal/config"
 	"xxgkami/backend/internal/handler"
 	"xxgkami/backend/internal/i18n"
+	"xxgkami/backend/internal/model"
 	"xxgkami/backend/internal/service"
 	"xxgkami/backend/internal/store"
 	"xxgkami/backend/internal/util"
@@ -24,6 +26,9 @@ import (
 
 func main() {
 	cfg := config.Load()
+	if err := config.ValidateJWTSecret(cfg.JWTSecret); err != nil {
+		log.Fatalf("invalid JWT configuration: %v", err)
+	}
 	if cfg.GinMode == "" {
 		cfg.GinMode = gin.ReleaseMode
 	}
@@ -37,14 +42,38 @@ func main() {
 	if err != nil {
 		log.Fatalf("load keys failed: %v", err)
 	}
-	jwt := util.NewJWTManager(cfg.JWTSecret, cfg.JWTIssuer, time.Duration(cfg.AccessTTLMin)*time.Minute, time.Duration(cfg.RefreshTTLMin)*time.Minute)
+	// The admin UI persists jwt_access_ttl_min / jwt_refresh_ttl_min in the
+	// settings table. Honor them when they hold a positive number; the env
+	// vars remain the fallback (and the source for a fresh install).
+	applyTTLSetting := func(name string, fallback int) int {
+		var row model.Setting
+		if err := db.Where("name = ?", name).First(&row).Error; err != nil {
+			return fallback
+		}
+		if n, err := strconv.Atoi(strings.TrimSpace(row.Value)); err == nil && n > 0 {
+			return n
+		}
+		return fallback
+	}
+	accessTTL := applyTTLSetting("jwt_access_ttl_min", cfg.AccessTTLMin)
+	refreshTTL := applyTTLSetting("jwt_refresh_ttl_min", cfg.RefreshTTLMin)
+	jwt := util.NewJWTManager(cfg.JWTSecret, cfg.JWTIssuer, time.Duration(accessTTL)*time.Minute, time.Duration(refreshTTL)*time.Minute)
 	translator := i18n.New()
 	core := service.NewCore(db, cfg, jwt, keys, translator)
 	monitor := service.NewMonitorService(core)
-	online := service.NewOnlineUserService()
+	online := service.NewOnlineUserServiceWithCleanup()
 	h := handler.New(core, monitor, online)
 
 	r := gin.New()
+	trustedProxies := cfg.TrustedProxies
+	if len(trustedProxies) == 0 {
+		// nil explicitly disables proxy-header trust; an empty non-nil slice
+		// would otherwise be an implementation detail of the Gin version.
+		trustedProxies = nil
+	}
+	if err := r.SetTrustedProxies(trustedProxies); err != nil {
+		log.Fatalf("invalid TRUSTED_PROXIES: %v", err)
+	}
 	r.Use(gin.Logger(), gin.Recovery())
 	h.RegisterRoutes(r)
 	r.Static("/uploads", cfg.UploadDir)
@@ -84,7 +113,15 @@ func main() {
 	}
 
 	addr := ":" + cfg.Port
-	srv := &http.Server{Addr: addr, Handler: r, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           r,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       time.Duration(cfg.ReadTimeoutSec) * time.Second,
+		WriteTimeout:      time.Duration(cfg.WriteTimeoutSec) * time.Second,
+		IdleTimeout:       time.Duration(cfg.IdleTimeoutSec) * time.Second,
+		MaxHeaderBytes:    cfg.MaxHeaderBytes,
+	}
 	go func() {
 		log.Printf("XXG KAMI Go backend listening on %s (context=%s, driver=%s)", addr, cfg.ContextPath, cfg.DBDriver)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {

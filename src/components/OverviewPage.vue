@@ -56,7 +56,7 @@
             </div>
           </div>
           <div class="chart-container">
-            <canvas ref="usageChart" width="400" height="200"></canvas>
+            <canvas ref="usageChart" width="800" height="400"></canvas>
           </div>
         </div>
 
@@ -76,7 +76,7 @@
             </div>
           </div>
           <div class="chart-container">
-            <canvas ref="activityChart" width="400" height="200"></canvas>
+            <canvas ref="activityChart" width="800" height="400"></canvas>
           </div>
         </div>
       </div>
@@ -661,7 +661,7 @@ onUnmounted(() => {
 }
 
 .chart-container {
-  height: 240px;
+  min-height: 240px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -669,8 +669,9 @@ onUnmounted(() => {
 }
 
 .chart-container canvas {
-  max-width: 100%;
-  max-height: 100%;
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
 /* 服务器状态监控样式 */

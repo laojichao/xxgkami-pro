@@ -1,5 +1,22 @@
 <template>
-  <aside class="sidebar" :class="{ 'sidebar-collapsed': isCollapsed }">
+  <div class="nav-shell">
+    <button
+      class="mobile-menu-toggle"
+      type="button"
+      aria-label="打开导航菜单"
+      @click="toggleMobileNav"
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <div v-if="mobileOpen" class="sidebar-backdrop" @click="closeMobileNav"></div>
+    <aside
+      class="sidebar"
+      :class="{ 'sidebar-collapsed': isCollapsed, 'mobile-open': mobileOpen }"
+    >
     <div class="sidebar-header">
       <div class="logo">
         <img src="../assets/icon.png" alt="XXG-KAMI-PRO" class="logo-img">
@@ -114,11 +131,12 @@
       </el-dropdown>
     </div>
   </aside>
+  </div>
 
   <el-dialog
     v-model="showAdminModal"
     title="管理员账号设置"
-    width="400px"
+    width="min(400px, 92vw)"
     :close-on-click-modal="false"
     append-to-body
   >
@@ -168,6 +186,19 @@ const emit = defineEmits(['logout', 'tab-change', 'collapse-change'])
 
 const showSettingsSub = ref(false)
 const isCollapsed = ref(false)
+const mobileOpen = ref(false)
+
+const closeMobileNav = () => {
+  mobileOpen.value = false
+}
+
+const toggleMobileNav = () => {
+  mobileOpen.value = !mobileOpen.value
+  if (mobileOpen.value && isCollapsed.value) {
+    isCollapsed.value = false
+    emit('collapse-change', false)
+  }
+}
 
 const showAdminModal = ref(false)
 const updating = ref(false)
@@ -235,15 +266,32 @@ const updateAdminProfile = async () => {
 
 const handleTabClick = (tab) => {
   emit('tab-change', tab)
+  closeMobileNav()
 }
 
 const handleSubMenuClick = (tab, section) => {
   emit('tab-change', tab, section)
-  showSettingsSub.value = false
+  closeMobileNav()
+  // Keep the second-level menu expanded after selecting an item.
 }
 </script>
 
 <style scoped>
+.nav-shell {
+  display: contents;
+}
+
+.mobile-menu-toggle {
+  display: none;
+}
+
+.sidebar-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  z-index: 99;
+}
+
 .sidebar {
   position: fixed;
   top: 0;
@@ -463,21 +511,52 @@ const handleSubMenuClick = (tab, section) => {
   line-height: 1;
 }
 
+@media (min-width: 769px) {
+  .sidebar-backdrop {
+    display: none;
+  }
+}
+
 @media (max-width: 768px) {
-  .sidebar {
-    width: 64px;
+  .mobile-menu-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: fixed;
+    top: 0.75rem;
+    left: 0.75rem;
+    z-index: 120;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    background: #ffffff;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    color: #111827;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
   }
 
-  .logo-text,
-  .sidebar-nav a span,
-  .user-details,
-  .sub-menu,
-  .sub-arrow {
-    display: none;
+  .mobile-menu-toggle svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .sidebar,
+  .sidebar.sidebar-collapsed {
+    width: 240px;
+    left: -240px;
+    z-index: 110;
+    transition: left 0.25s ease;
+    box-shadow: none;
+  }
+
+  .sidebar.mobile-open {
+    left: 0;
+    box-shadow: 8px 0 24px rgba(15, 23, 42, 0.18);
   }
 
   .sidebar-header {
-    justify-content: center;
+    justify-content: flex-start;
   }
 
   .collapse-btn {

@@ -3,7 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
-	"math/rand"
+	"log"
 	"net/mail"
 	"strings"
 	"time"
@@ -19,13 +19,14 @@ type AuthService struct{ Core *Core }
 func NewAuthService(core *Core) *AuthService { return &AuthService{Core: core} }
 
 type userInfo struct {
-	ID          uint   `json:"id"`
-	Username    string `json:"username"`
-	Nickname    string `json:"nickname,omitempty"`
-	Email       string `json:"email,omitempty"`
-	Avatar      string `json:"avatar,omitempty"`
-	Role        string `json:"role"`
-	TotpEnabled bool   `json:"totpEnabled,omitempty"`
+	ID           uint   `json:"id"`
+	Username     string `json:"username"`
+	Nickname     string `json:"nickname,omitempty"`
+	Email        string `json:"email,omitempty"`
+	Avatar       string `json:"avatar,omitempty"`
+	Role         string `json:"role"`
+	IsSuperAdmin bool   `json:"isSuperAdmin,omitempty"`
+	TotpEnabled  bool   `json:"totpEnabled,omitempty"`
 }
 
 // LoginAdmin authenticates an administrator. Returns ErrTOTPRequired when the
@@ -44,8 +45,7 @@ func (a *AuthService) LoginAdmin(username, password, totpCode, ip string) (map[s
 			a.Core.DB.Model(&admin).Update("password", hash)
 		}
 	}
-	settings := &SettingsService{Core: a.Core}
-	if settings.Get("authenticatorLogin", "false") == "true" && admin.TotpEnabled {
+	if admin.TotpEnabled {
 		if strings.TrimSpace(totpCode) == "" {
 			return map[string]any{"requireTotp": true}, NewAppError(401, "TOTP_REQUIRED")
 		}
@@ -65,7 +65,7 @@ func (a *AuthService) LoginAdmin(username, password, totpCode, ip string) (map[s
 	a.Core.DB.Model(&admin).Updates(map[string]any{"last_login": now, "access_token": access, "refresh_token": refresh})
 	a.Core.Audit.Log(admin.ID, admin.Username, "login", "管理员登录", ip)
 	return map[string]any{
-		"userInfo":     userInfo{ID: admin.ID, Username: admin.Username, Email: admin.Email, Role: "admin", TotpEnabled: admin.TotpEnabled},
+		"userInfo":     userInfo{ID: admin.ID, Username: admin.Username, Email: admin.Email, Role: "admin", IsSuperAdmin: admin.Role == "super_admin", TotpEnabled: admin.TotpEnabled},
 		"token":        access,
 		"refreshToken": refresh,
 	}, nil
@@ -85,18 +85,30 @@ func (a *AuthService) LoginUser(username, password, ip, userAgent string) (map[s
 			a.Core.DB.Model(&user).Update("password", hash)
 		}
 	}
-	access, _ := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
-	refresh, _ := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	access, err := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if err != nil {
+		return nil, err
+	}
+	refresh, err := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	a.Core.DB.Model(&user).Updates(map[string]any{
 		"last_login_time": now, "last_login_ip": ip,
 		"login_count": gorm.Expr("login_count + 1"), "access_token": access, "refresh_token": refresh,
 	})
-	a.Core.DB.Create(&model.UserSession{
-		UserID: user.ID, SessionToken: refresh, DeviceInfo: deviceName(userAgent),
-		IPAddress: ip, UserAgent: userAgent, ExpiresAt: now.Add(a.Core.JWT.RefreshTTL),
-		CreateTime: &now, LastActivity: &now,
-	})
+	// SessionToken is an opaque random value used only to identify the device
+	// row; it is not the refresh JWT, so a database leak cannot be replayed as
+	// a bearer token. The refresh hash lets Refresh rotate the row atomically.
+	sessionToken := util.RandomHex(32)
+	if err := a.Core.DB.Create(&model.UserSession{
+		UserID: user.ID, SessionToken: sessionToken, RefreshTokenHash: util.SHA256Hex(refresh),
+		DeviceInfo: deviceName(userAgent), IPAddress: ip, UserAgent: userAgent,
+		ExpiresAt: now.Add(a.Core.JWT.RefreshTTL), CreateTime: &now, LastActivity: &now,
+	}).Error; err != nil {
+		log.Printf("create user session for user %d failed: %v", user.ID, err)
+	}
 	return map[string]any{
 		"userInfo":     userInfo{ID: user.ID, Username: user.Username, Nickname: user.Nickname, Email: user.Email, Avatar: user.Avatar, Role: "user"},
 		"token":        access,
@@ -131,23 +143,97 @@ func (a *AuthService) Refresh(refreshToken string) (map[string]any, error) {
 		if err := a.Core.DB.Where("username = ? AND refresh_token = ?", subject, refreshToken).First(&admin).Error; err != nil {
 			return nil, NewAppError(401, "刷新令牌无效或已过期")
 		}
-		token, _ := a.Core.JWT.AccessToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID})
-		return map[string]any{"token": token, "refreshToken": refreshToken}, nil
+		token, err := a.Core.JWT.AccessToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID})
+		if err != nil {
+			return nil, err
+		}
+		newRefresh, err := a.Core.JWT.RefreshToken(admin.Username, util.JWTClaims{"role": "admin", "id": admin.ID})
+		if err != nil {
+			return nil, err
+		}
+		// Compare-and-swap: a second use of the old token loses the race and
+		// is rejected, so every refresh token is strictly single-use.
+		res := a.Core.DB.Model(&model.Admin{}).
+			Where("id = ? AND refresh_token = ?", admin.ID, refreshToken).
+			Updates(map[string]any{"access_token": token, "refresh_token": newRefresh, "last_login": time.Now()})
+		if res.Error != nil {
+			return nil, res.Error
+		}
+		if res.RowsAffected != 1 {
+			return nil, NewAppError(401, "刷新令牌已失效，请重新登录")
+		}
+		return map[string]any{"token": token, "refreshToken": newRefresh}, nil
 	}
 	var user model.User
 	if err := a.Core.DB.Where("username = ? AND refresh_token = ? AND status = 1", subject, refreshToken).First(&user).Error; err != nil {
 		return nil, NewAppError(401, "刷新令牌无效或已过期")
 	}
-	token, _ := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
-	return map[string]any{"token": token, "refreshToken": refreshToken}, nil
+	token, err := a.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if err != nil {
+		return nil, err
+	}
+	newRefresh, err := a.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if err != nil {
+		return nil, err
+	}
+	oldHash := util.SHA256Hex(refreshToken)
+	newHash := util.SHA256Hex(newRefresh)
+	now := time.Now()
+	sessionToken := util.RandomHex(32)
+	err = a.Core.DB.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.User{}).
+			Where("id = ? AND refresh_token = ?", user.ID, refreshToken).
+			Updates(map[string]any{"access_token": token, "refresh_token": newRefresh})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return NewAppError(401, "刷新令牌已失效，请重新登录")
+		}
+		var session model.UserSession
+		sessionFound := tx.Where("user_id = ? AND refresh_token_hash = ?", user.ID, oldHash).
+			Order("id DESC").First(&session).Error == nil
+		if sessionFound {
+			// Update exactly one row: legacy databases may contain duplicate
+			// hashes from logins issued in the same second, and updating all
+			// matches would collide on the unique session_token.
+			res = tx.Model(&model.UserSession{}).Where("id = ?", session.ID).
+				Updates(map[string]any{
+					"session_token": sessionToken, "refresh_token_hash": newHash,
+					"expires_at": now.Add(a.Core.JWT.RefreshTTL), "last_activity": now,
+				})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected != 1 {
+				return NewAppError(401, "刷新令牌已失效，请重新登录")
+			}
+			return nil
+		}
+		// Sessions created before this change have no refresh hash. Create a
+		// fresh row rather than reusing the refresh JWT as a session key.
+		return tx.Create(&model.UserSession{
+			UserID: user.ID, SessionToken: sessionToken, RefreshTokenHash: newHash,
+			DeviceInfo: "Web", ExpiresAt: now.Add(a.Core.JWT.RefreshTTL),
+			CreateTime: &now, LastActivity: &now,
+		}).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"token": token, "refreshToken": newRefresh}, nil
 }
 
 func (a *AuthService) Logout(id uint, role string) error {
 	if role == "admin" {
 		return a.Core.DB.Model(&model.Admin{}).Where("id = ?", id).Updates(map[string]any{"access_token": "", "refresh_token": ""}).Error
 	}
-	a.Core.DB.Where("user_id = ?", id).Delete(&model.UserSession{})
-	return a.Core.DB.Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{"access_token": "", "refresh_token": ""}).Error
+	return a.Core.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("user_id = ?", id).Delete(&model.UserSession{}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.User{}).Where("id = ?", id).Updates(map[string]any{"access_token": "", "refresh_token": ""}).Error
+	})
 }
 
 func (a *AuthService) GetUserInfo(id uint, role string) (any, error) {
@@ -156,7 +242,7 @@ func (a *AuthService) GetUserInfo(id uint, role string) (any, error) {
 		if err := a.Core.DB.First(&admin, id).Error; err != nil {
 			return nil, NewAppError(404, "用户不存在")
 		}
-		return userInfo{ID: admin.ID, Username: admin.Username, Email: admin.Email, Role: "admin", TotpEnabled: admin.TotpEnabled}, nil
+		return userInfo{ID: admin.ID, Username: admin.Username, Email: admin.Email, Role: "admin", IsSuperAdmin: admin.Role == "super_admin", TotpEnabled: admin.TotpEnabled}, nil
 	}
 	var user model.User
 	if err := a.Core.DB.First(&user, id).Error; err != nil {
@@ -206,7 +292,7 @@ func (a *AuthService) SendEmailCode(email, codeType string) (map[string]any, err
 		return nil, NewAppError(429, "验证码发送过于频繁，请稍后再试")
 	}
 	var last model.VerificationCode
-	if err := a.Core.DB.Where("email = ? AND type = ?", email, codeType).Order("create_time DESC").First(&last).Error; err == nil {
+	if err := a.Core.DB.Where("email = ? AND type = ?", email, codeType).Order("id DESC").First(&last).Error; err == nil {
 		if time.Since(last.CreateTime) < 60*time.Second {
 			return nil, NewAppError(429, "请 60 秒后再试")
 		}
@@ -218,12 +304,24 @@ func (a *AuthService) SendEmailCode(email, codeType string) (map[string]any, err
 			return nil, NewAppError(400, "该邮箱已被注册")
 		}
 	}
-	code := fmt.Sprintf("%06d", rand.New(rand.NewSource(time.Now().UnixNano())).Intn(1000000))
-	vc := model.VerificationCode{Email: email, Code: code, Type: codeType, ExpireTime: time.Now().Add(5 * time.Minute), CreateTime: time.Now()}
+	code, err := util.RandomDigits(6)
+	if err != nil {
+		return nil, NewAppError(500, "验证码生成失败")
+	}
+	// Keep valid historical rows so the hourly rate limit above cannot be
+	// bypassed by deleting the previous code on every send. Expired rows are
+	// pruned; verifyCode always reads the newest row for the e-mail/scene.
+	a.Core.DB.Where("email = ? AND type = ? AND expire_time < ?", email, codeType, time.Now()).
+		Delete(&model.VerificationCode{})
+	vc := model.VerificationCode{
+		Email: email, Code: a.hashVerificationCode(email, codeType, code), Type: codeType,
+		ExpireTime: time.Now().Add(5 * time.Minute), CreateTime: time.Now(),
+	}
 	if err := a.Core.DB.Create(&vc).Error; err != nil {
 		return nil, err
 	}
 	if err := a.Core.Mail.SendVerificationEmail(email, code, codeType); err != nil {
+		a.Core.DB.Delete(&vc)
 		return nil, NewAppError(500, "邮件发送失败: "+err.Error())
 	}
 	result := map[string]any{"message": "验证码已发送"}
@@ -239,13 +337,37 @@ func validEmail(email string) bool {
 	return err == nil && addr.Address == email && strings.Contains(email, "@")
 }
 
+func (a *AuthService) hashVerificationCode(email, codeType, code string) string {
+	// Bind the hash to e-mail and scene, and pepper it with the server secret
+	// so a leaked database cannot be brute-forced offline (6 digits is tiny).
+	return util.SHA256Hex(strings.ToLower(strings.TrimSpace(email)) + "|" + codeType + "|" + code + "|" + a.Core.Cfg.JWTSecret)
+}
+
 func (a *AuthService) verifyCode(email, code, codeType string) error {
 	if code == "" {
 		return NewAppError(400, "请输入邮箱验证码")
 	}
 	var vc model.VerificationCode
-	err := a.Core.DB.Where("email = ? AND type = ?", email, codeType).Order("create_time DESC").First(&vc).Error
-	if err != nil || vc.Code != code || time.Now().After(vc.ExpireTime) {
+	err := a.Core.DB.Where("email = ? AND type = ?", email, codeType).Order("id DESC").First(&vc).Error
+	if err != nil || time.Now().After(vc.ExpireTime) {
+		return NewAppError(400, "验证码错误或已过期")
+	}
+	if vc.Attempts >= 5 {
+		a.Core.DB.Delete(&model.VerificationCode{}, vc.ID)
+		return NewAppError(429, "验证码尝试次数过多，请重新获取")
+	}
+	if vc.Code != a.hashVerificationCode(email, codeType, code) {
+		a.Core.DB.Model(&model.VerificationCode{}).Where("id = ?", vc.ID).
+			UpdateColumn("attempts", gorm.Expr("attempts + 1"))
+		return NewAppError(400, "验证码错误或已过期")
+	}
+	// Consume exactly once: the conditional delete prevents two concurrent
+	// requests from both succeeding with the same code.
+	res := a.Core.DB.Where("id = ? AND code = ?", vc.ID, vc.Code).Delete(&model.VerificationCode{})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected != 1 {
 		return NewAppError(400, "验证码错误或已过期")
 	}
 	return nil
@@ -408,50 +530,64 @@ func (a *AuthService) ResetPassword(req model.ResetPasswordRequest) error {
 }
 
 func (a *AuthService) TotpSetup(id uint, role string) (map[string]any, error) {
-	var secret string
-	if role == "admin" {
-		var admin model.Admin
-		if err := a.Core.DB.First(&admin, id).Error; err != nil {
-			return nil, NewAppError(404, "管理员不存在")
-		}
-		if admin.TotpEnabled {
-			return nil, NewAppError(400, "双重验证已启用，请先禁用后再重新设置")
-		}
-		secret = util.GenerateTOTPSecret()
-		a.Core.DB.Model(&admin).Update("totp_secret", secret)
-		return map[string]any{"secret": secret, "qrCode": util.TOTPQRCodeDataURI(secret, admin.Username, "XXG-KAMI")}, nil
+	if role != "admin" {
+		return nil, NewAppError(501, "用户暂不支持 TOTP")
 	}
-	var user model.User
-	if err := a.Core.DB.First(&user, id).Error; err != nil {
-		return nil, NewAppError(404, "用户不存在")
+	var admin model.Admin
+	if err := a.Core.DB.First(&admin, id).Error; err != nil {
+		return nil, NewAppError(404, "管理员不存在")
 	}
-	secret = util.GenerateTOTPSecret()
-	a.Core.DB.Model(&user).Update("totp_secret", secret)
-	return map[string]any{"secret": secret, "qrCode": util.TOTPQRCodeDataURI(secret, user.Username, "XXG-KAMI")}, nil
+	if admin.TotpEnabled {
+		return nil, NewAppError(400, "双重验证已启用，请先禁用后再重新设置")
+	}
+	// The pending secret is returned to the client but deliberately not
+	// persisted: it only becomes active after a valid code is verified.
+	secret := util.GenerateTOTPSecret()
+	return map[string]any{"secret": secret, "qrCode": util.TOTPQRCodeDataURI(secret, admin.Username, "XXG-KAMI")}, nil
 }
 
 func (a *AuthService) TotpEnable(id uint, role, secret, code string) error {
-	if role == "admin" {
-		var admin model.Admin
-		if err := a.Core.DB.First(&admin, id).Error; err != nil {
-			return NewAppError(404, "管理员不存在")
-		}
-		if secret == "" {
-			secret = admin.TotpSecret
-		}
-		if !util.VerifyTOTP(secret, code) {
-			return NewAppError(400, "验证码错误")
-		}
-		return a.Core.DB.Model(&admin).Updates(map[string]any{"totp_secret": secret, "totp_enabled": true}).Error
+	if role != "admin" {
+		return NewAppError(501, "用户暂不支持 TOTP")
 	}
-	return NewAppError(400, "用户暂不支持 TOTP")
+	if strings.TrimSpace(secret) == "" || strings.TrimSpace(code) == "" {
+		return NewAppError(400, "密钥和验证码不能为空")
+	}
+	var admin model.Admin
+	if err := a.Core.DB.First(&admin, id).Error; err != nil {
+		return NewAppError(404, "管理员不存在")
+	}
+	if admin.TotpEnabled {
+		return NewAppError(400, "双重验证已启用")
+	}
+	if !util.VerifyTOTP(secret, code) {
+		return NewAppError(400, "验证码错误")
+	}
+	return a.Core.DB.Model(&admin).Updates(map[string]any{"totp_secret": secret, "totp_enabled": true}).Error
 }
 
-func (a *AuthService) TotpDisable(id uint, role string) error {
-	if role == "admin" {
-		return a.Core.DB.Model(&model.Admin{}).Where("id = ?", id).Updates(map[string]any{"totp_enabled": false, "totp_secret": ""}).Error
+// TotpDisable disables TOTP only after the caller proves account ownership
+// with either the current password or a valid authenticator code.
+func (a *AuthService) TotpDisable(id uint, role, password, code string) error {
+	if role != "admin" {
+		return NewAppError(501, "用户暂不支持 TOTP")
 	}
-	return NewAppError(400, "用户暂不支持 TOTP")
+	if strings.TrimSpace(password) == "" && strings.TrimSpace(code) == "" {
+		return NewAppError(400, "请输入当前密码或动态验证码")
+	}
+	var admin model.Admin
+	if err := a.Core.DB.First(&admin, id).Error; err != nil {
+		return NewAppError(404, "管理员不存在")
+	}
+	if !admin.TotpEnabled {
+		return nil
+	}
+	passwordOK := password != "" && util.VerifyPassword(password, admin.Password)
+	codeOK := code != "" && util.VerifyTOTP(admin.TotpSecret, code)
+	if !passwordOK && !codeOK {
+		return NewAppError(403, "密码或动态验证码错误")
+	}
+	return a.Core.DB.Model(&admin).Updates(map[string]any{"totp_enabled": false, "totp_secret": ""}).Error
 }
 
 // GenerateBindToken returns a short-lived social bind token (stored in memory
@@ -505,5 +641,18 @@ func (a *AuthService) Sessions(userID uint) []model.UserSession {
 }
 
 func (a *AuthService) RevokeSession(userID, sessionID uint) error {
-	return a.Core.DB.Where("id = ? AND user_id = ?", sessionID, userID).Delete(&model.UserSession{}).Error
+	return a.Core.DB.Transaction(func(tx *gorm.DB) error {
+		var session model.UserSession
+		if err := tx.Where("id = ? AND user_id = ?", sessionID, userID).First(&session).Error; err != nil {
+			return NewAppError(404, "会话不存在")
+		}
+		if err := tx.Delete(&model.UserSession{}, session.ID).Error; err != nil {
+			return err
+		}
+		// The user has a single refresh token shared by all sessions. Clearing
+		// it on revocation makes every outstanding refresh token unusable;
+		// access tokens still expire naturally.
+		return tx.Model(&model.User{}).Where("id = ?", userID).
+			Updates(map[string]any{"access_token": "", "refresh_token": ""}).Error
+	})
 }

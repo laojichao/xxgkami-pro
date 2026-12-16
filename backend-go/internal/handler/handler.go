@@ -95,7 +95,7 @@ func queryInt(c *gin.Context, name string, def int) int {
 // RegisterRoutes wires the complete HTTP surface (PHP-compatible endpoints,
 // Java-compatible endpoints and the new roadmap APIs).
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
-	r.Use(middleware.CORS(), middleware.I18n(h.Core), middleware.Metrics(h.Monitor), middleware.OptionalAuth(h.Core))
+	r.Use(middleware.BodyLimit(h.Core.Cfg.MaxBodyBytes, h.Core.Cfg.UploadMaxBodyBytes), middleware.CORS(), middleware.I18n(h.Core), middleware.Metrics(h.Monitor), middleware.OptionalAuth(h.Core))
 
 	r.GET("/health", h.Health)
 	contextPath := h.Core.Cfg.ContextPath
@@ -153,6 +153,11 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 			admin.PUT("/users/:id", h.AdminUpdateUser)
 			admin.DELETE("/users/:id", h.AdminDeleteUser)
 			admin.PUT("/users/:id/status", h.AdminUpdateUserStatus)
+			admin.GET("/users/:id/wallet", h.AdminGetUserWallet)
+			admin.GET("/users/:id/wallet/transactions", h.AdminListUserWalletTransactions)
+			admin.POST("/users/:id/wallet/adjust", middleware.RequireSuperAdmin(h.Core), h.AdminAdjustWallet)
+			admin.GET("/wallet/transactions", h.AdminListWalletTransactions)
+			admin.POST("/orders/:orderNo/refund", middleware.RequireSuperAdmin(h.Core), h.AdminRefundOrder)
 
 			admin.GET("/apikeys", h.ApiKeyList)
 			admin.POST("/apikeys", h.ApiKeyCreate)
@@ -249,6 +254,9 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 			user.GET("/social", h.GetSocialBindings)
 			user.POST("/social/bind", h.BindSocial)
 			user.POST("/social/unbind", h.UnbindSocial)
+			user.GET("/wallet", h.GetMyWallet)
+			user.GET("/wallet/transactions", h.ListMyWalletTransactions)
+			user.GET("/recharge/orders", h.ListMyRechargeOrders)
 		}
 
 		// ---- maintenance / backup ----
@@ -276,10 +284,16 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 
 		// ---- payment ----
 		api.POST("/payment/pay", h.PaymentPay)
+		api.POST("/payment/balance", middleware.RateLimit(30, time.Minute), h.PayWithBalance)
+		api.POST("/payment/recharge", middleware.RateLimit(10, time.Minute), h.CreateRecharge)
 		api.GET("/payment/notify", h.PaymentNotify)
 		api.POST("/payment/notify", h.PaymentNotify)
 		api.GET("/payment/return", h.PaymentReturn)
 		api.POST("/payment/return", h.PaymentReturn)
+		api.GET("/payment/recharge/notify", h.RechargeNotify)
+		api.POST("/payment/recharge/notify", h.RechargeNotify)
+		api.GET("/payment/recharge/return", h.RechargeReturn)
+		api.POST("/payment/recharge/return", h.RechargeReturn)
 
 		// ---- open api / custom interface / webhook test ----
 		v1 := api.Group("/v1")

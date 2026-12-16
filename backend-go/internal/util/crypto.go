@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"fmt"
@@ -30,7 +31,9 @@ func VerifyPassword(plain, stored string) bool {
 	if strings.HasPrefix(stored, "$2a$") || strings.HasPrefix(stored, "$2y$") || strings.HasPrefix(stored, "$2b$") {
 		return bcrypt.CompareHashAndPassword([]byte(stored), []byte(plain)) == nil
 	}
-	return plain == stored
+	// Legacy plaintext comparison in constant time. This path exists only for
+	// data migrated from the PHP system; new passwords are always bcrypt.
+	return subtle.ConstantTimeCompare([]byte(stored), []byte(plain)) == 1
 }
 
 func SHA1Hex(s string) string {
@@ -64,6 +67,23 @@ func RandomAlnum(n int) string {
 		out[i] = alphabet[idx.Int64()]
 	}
 	return string(out)
+}
+
+// RandomDigits returns n cryptographically random decimal digits. It is used
+// for one-time codes such as e-mail verification codes.
+func RandomDigits(n int) (string, error) {
+	if n <= 0 {
+		return "", fmt.Errorf("RandomDigits: n must be positive")
+	}
+	out := make([]byte, n)
+	for i := range out {
+		v, err := rand.Int(rand.Reader, big.NewInt(10))
+		if err != nil {
+			return "", fmt.Errorf("RandomDigits: %w", err)
+		}
+		out[i] = byte('0' + v.Int64())
+	}
+	return string(out), nil
 }
 
 func NewUUID() string { return uuid.NewString() }

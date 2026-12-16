@@ -710,6 +710,9 @@
         <div class="interface-doc-header" @mousedown="startDocPanelDrag">
           <span class="interface-doc-title">接口回调配置说明</span>
           <div class="interface-doc-toolbar" @mousedown.stop>
+            <button type="button" class="interface-doc-tool-btn" @click="resetDocPanel" title="重置位置">
+              <i class="fas fa-undo"></i>
+            </button>
             <button type="button" class="interface-doc-tool-btn" @click="toggleDocFullscreen" :title="interfaceDocFullscreen ? '退出全屏' : '全屏'">
               <i :class="interfaceDocFullscreen ? 'fas fa-compress' : 'fas fa-expand'"></i>
             </button>
@@ -888,6 +891,8 @@ const interfaceDocPanelStyle = computed(() => {
     position: 'fixed',
     width: `${docPanelLayout.w}px`,
     height: `${docPanelLayout.h}px`,
+    maxWidth: 'calc(100vw - 32px)',
+    maxHeight: 'calc(100vh - 32px)',
     zIndex: '10050',
     minWidth: '300px',
     minHeight: '220px'
@@ -912,6 +917,10 @@ const interfaceDocPanelStyle = computed(() => {
 
 function toggleInterfaceDocPanel() {
   interfaceDocVisible.value = !interfaceDocVisible.value
+  if (interfaceDocVisible.value && !interfaceDocFullscreen.value) {
+    docPanelLayout.w = Math.min(440, Math.max(300, window.innerWidth - 32))
+    docPanelLayout.h = Math.min(420, Math.max(220, window.innerHeight - 32))
+  }
 }
 
 function closeInterfaceDocPanel() {
@@ -921,11 +930,15 @@ function closeInterfaceDocPanel() {
 function toggleDocFullscreen() {
   interfaceDocFullscreen.value = !interfaceDocFullscreen.value
   if (!interfaceDocFullscreen.value) {
-    docPanelLayout.x = null
-    docPanelLayout.y = null
-    docPanelLayout.w = 440
-    docPanelLayout.h = 420
+    resetDocPanel()
   }
+}
+
+function resetDocPanel() {
+  docPanelLayout.x = null
+  docPanelLayout.y = null
+  docPanelLayout.w = Math.min(440, Math.max(300, window.innerWidth - 32))
+  docPanelLayout.h = Math.min(420, Math.max(220, window.innerHeight - 32))
 }
 
 function startDocPanelDrag(e) {
@@ -949,7 +962,7 @@ function startDocPanelDrag(e) {
     const vh = window.innerHeight
     const w = Math.min(docPanelLayout.w, vw)
     nx = Math.min(Math.max(0, nx), Math.max(0, vw - w))
-    ny = Math.min(Math.max(0, ny), Math.max(0, vh - 48))
+    ny = Math.min(Math.max(0, ny), Math.max(0, vh - 80))
     docPanelLayout.x = nx
     docPanelLayout.y = ny
   }
@@ -976,8 +989,14 @@ function startDocPanelResize(e) {
   const sx = e.clientX
   const sy = e.clientY
   const onMove = (ev) => {
-    docPanelLayout.w = Math.max(300, sw + ev.clientX - sx)
-    docPanelLayout.h = Math.max(220, sh + ev.clientY - sy)
+    docPanelLayout.w = Math.min(
+      Math.max(300, sw + ev.clientX - sx),
+      Math.max(300, window.innerWidth - 24)
+    )
+    docPanelLayout.h = Math.min(
+      Math.max(220, sh + ev.clientY - sy),
+      Math.max(220, window.innerHeight - 24)
+    )
   }
   const onUp = () => {
     document.removeEventListener('mousemove', onMove)
@@ -1972,6 +1991,8 @@ const copyPreviewUrl = async () => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
   margin-bottom: 2rem;
 }
 
@@ -1984,6 +2005,7 @@ const copyPreviewUrl = async () => {
 
 .btn-primary,
 .btn-secondary,
+.btn-info,
 .btn-danger,
 .btn-warning {
   padding: 0.5rem 1rem;
@@ -1992,19 +2014,22 @@ const copyPreviewUrl = async () => {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.5rem;
   transition: all 0.3s ease;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 500;
+  min-height: 36px;
+  box-sizing: border-box;
 }
 
 .btn-primary {
-  background: #4f46e5;
+  background: #2563eb;
   color: white;
 }
 
 .btn-primary:hover {
-  background: #4338ca;
+  background: #1d4ed8;
   transform: translateY(-1px);
 }
 
@@ -2161,6 +2186,7 @@ const copyPreviewUrl = async () => {
 .api-key-actions {
   display: flex;
   flex-direction: column;
+  flex-wrap: wrap;
   gap: 0.5rem;
   min-width: 120px;
 }
@@ -2188,6 +2214,8 @@ const copyPreviewUrl = async () => {
   left: 0;
   width: 100%;
   height: 100%;
+  padding: 1rem;
+  overflow-y: auto;
   background: rgba(0, 0, 0, 0.5);
   display: flex;
   align-items: center;
@@ -2201,6 +2229,8 @@ const copyPreviewUrl = async () => {
   border-radius: 8px;
   width: 90%;
   max-width: 500px;
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
   animation: modalSlideUp 0.3s ease-out;
 }
@@ -2327,7 +2357,17 @@ const copyPreviewUrl = async () => {
 
   .api-key-actions {
     flex-direction: row;
+    flex-wrap: wrap;
     min-width: auto;
+  }
+
+  .api-key-actions .btn-primary,
+  .api-key-actions .btn-secondary,
+  .api-key-actions .btn-info,
+  .api-key-actions .btn-warning,
+  .api-key-actions .btn-danger {
+    flex: 1 1 calc(50% - 0.25rem);
+    white-space: nowrap;
   }
 
   .api-key-value-container {
@@ -2775,6 +2815,24 @@ const copyPreviewUrl = async () => {
 
 /* 响应式设计 */
 @media (max-width: 768px) {
+  .param-row,
+  .param-row.header {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+
+  .param-row.header {
+    display: none;
+  }
+
+  .row-actions {
+    justify-content: flex-start;
+  }
+
+  .method-selector-group {
+    flex-wrap: wrap;
+  }
+
   .card-codes-toolbar,
   .users-header {
     flex-direction: column;
@@ -2992,6 +3050,7 @@ const copyPreviewUrl = async () => {
   font-family: monospace;
   color: #475569;
   font-size: 0.9rem;
+  word-break: break-all;
 }
 
 .params-table {
@@ -3009,7 +3068,7 @@ const copyPreviewUrl = async () => {
 
 .params-table th {
   background: #f8fafc;
-  color: #64748b;
+  color: #475569;
   font-weight: 600;
 }
 
@@ -3351,5 +3410,23 @@ input:checked + .slider:before {
   cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 50%, #cbd5e1 50%, #cbd5e1 55%, transparent 55%, transparent 65%, #cbd5e1 65%, #cbd5e1 70%, transparent 70%);
   opacity: 0.85;
+}
+
+@media (max-width: 768px) {
+  .interface-doc-panel {
+    width: 100vw !important;
+    height: 100vh !important;
+    max-width: 100vw !important;
+    max-height: 100vh !important;
+    left: 0 !important;
+    top: 0 !important;
+    right: auto !important;
+    bottom: auto !important;
+    border-radius: 0 !important;
+  }
+
+  .interface-doc-resize {
+    display: none;
+  }
 }
 </style>

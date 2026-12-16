@@ -53,13 +53,13 @@
         </div>
         <div class="settings-grid">
           <div class="setting-item">
-            <label class="switch-label">
+            <div class="switch-label">
               <span>自动备份</span>
               <label class="switch">
                 <input type="checkbox" v-model="settings.autoBackup" />
                 <span class="slider"></span>
               </label>
-            </label>
+            </div>
           </div>
           <div class="setting-item" v-if="settings.autoBackup">
             <label>自动备份接口 (GET/POST)</label>
@@ -84,13 +84,13 @@
             <input type="number" v-model="settings.backupRetention" min="1" max="30" :disabled="!settings.autoBackup" />
           </div>
           <div class="setting-item">
-            <label class="switch-label">
+            <div class="switch-label">
               <span>数据压缩</span>
               <label class="switch">
                 <input type="checkbox" v-model="settings.dataCompression" />
                 <span class="slider"></span>
               </label>
-            </label>
+            </div>
           </div>
         </div>
       </div>
@@ -103,13 +103,51 @@
         </div>
         <div class="settings-grid">
           <div class="setting-item">
-            <label class="switch-label">
+            <div class="switch-label">
               <span>启用支付</span>
               <label class="switch">
                 <input type="checkbox" v-model="settings.payment_enabled" true-value="true" false-value="false" />
                 <span class="slider"></span>
               </label>
-            </label>
+            </div>
+          </div>
+          <div class="setting-item">
+            <div class="switch-label">
+              <span>启用余额账户</span>
+              <label class="switch">
+                <input type="checkbox" v-model="settings.balance_enabled" true-value="true" false-value="false" />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-item">
+            <div class="switch-label">
+              <span>启用余额支付</span>
+              <label class="switch">
+                <input type="checkbox" v-model="settings.balance_pay_enabled" true-value="true" false-value="false" />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-item">
+            <div class="switch-label">
+              <span>启用用户自助充值</span>
+              <label class="switch">
+                <input type="checkbox" v-model="settings.balance_recharge_enabled" true-value="true" false-value="false" />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+          <div class="setting-item">
+            <label>单笔调账上限（分）</label>
+            <input type="number" min="0" v-model.number="settings.balance_admin_adjust_limit_cents" placeholder="例如: 10000000" />
+          </div>
+          <div class="setting-item">
+            <label>单用户余额上限（分，0=不限）</label>
+            <input type="number" min="0" v-model.number="settings.balance_max_cents" placeholder="0" />
+          </div>
+          <div class="setting-item setting-tip">
+            <span>余额支付需同时开启“启用余额账户”与“启用余额支付”。</span>
           </div>
           <div class="setting-item">
             <label>接口地址</label>
@@ -134,13 +172,13 @@
         </div>
         <div class="settings-grid">
           <div class="setting-item">
-            <label class="switch-label">
+            <div class="switch-label">
               <span>QQ登录</span>
               <label class="switch">
                 <input type="checkbox" v-model="settings.qqLogin" />
                 <span class="slider"></span>
               </label>
-            </label>
+            </div>
           </div>
           <div class="setting-item">
             <div class="switch-label">
@@ -431,9 +469,12 @@ const enableTotp = async () => {
 
 const disableTotp = async () => {
     if (!confirm('确定要禁用 Authenticator 吗？这将降低您的账户安全性。')) return;
+    const credential = window.prompt('请输入当前密码，或输入6位动态验证码以确认禁用：');
+    if (!credential) return;
+    const payload = /^\d{6}$/.test(credential) ? { code: credential } : { password: credential };
     totpLoading.value = true;
     try {
-        const res = await authApi.disableTotp(props.userInfo.id);
+        const res = await authApi.disableTotp(props.userInfo.id, payload.password || '', payload.code || '');
         if (res.success) {
             showToast('Authenticator 已禁用', 'success');
             // Update local user info
@@ -471,6 +512,11 @@ const settings = reactive({
   epay_key: '',
   epay_notify_url: '',
   epay_return_url: '',
+  balance_enabled: 'false',
+  balance_pay_enabled: 'false',
+  balance_recharge_enabled: 'false',
+  balance_admin_adjust_limit_cents: 10000000,
+  balance_max_cents: 0,
 
   // 登录验证
   qqLogin: false,
@@ -551,6 +597,11 @@ const saveSettings = async () => {
     payload.qqLogin = String(payload.qqLogin)
     payload.authenticatorLogin = String(payload.authenticatorLogin)
     payload.aggregatedLogin = String(payload.aggregatedLogin)
+    payload.balance_enabled = String(payload.balance_enabled)
+    payload.balance_pay_enabled = String(payload.balance_pay_enabled)
+    payload.balance_recharge_enabled = String(payload.balance_recharge_enabled)
+    payload.balance_admin_adjust_limit_cents = String(payload.balance_admin_adjust_limit_cents || 0)
+    payload.balance_max_cents = String(payload.balance_max_cents || 0)
     
     // Construct oauth_login_types string
     const types = []
@@ -717,7 +768,7 @@ onMounted(async () => {
 }
 
 .section-title svg {
-  color: #667eea;
+  color: #2563eb;
 }
 
 .section-title h3 {
@@ -748,6 +799,8 @@ onMounted(async () => {
 .setting-item input,
 .setting-item select,
 .setting-item textarea {
+  width: 100%;
+  box-sizing: border-box;
   padding: 0.75rem;
   border: 1px solid #dcdfe6;
   border-radius: 6px;
@@ -859,18 +912,18 @@ input:checked + .slider:before {
   align-items: center;
   gap: 0.5rem;
   transition: background-color 0.2s;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .btn-primary {
-  background: #667eea;
+  background: #2563eb;
   color: white;
 }
 
 .btn-primary:hover {
-  background: #5a6fd6;
+  background: #1d4ed8;
 }
 
 .btn-secondary {
@@ -928,7 +981,7 @@ input:checked + .slider:before {
   
   .help-text {
     font-size: 12px;
-    color: #909399;
+    color: #6b7280;
     margin-top: 4px;
     display: block;
   }
@@ -941,6 +994,7 @@ input:checked + .slider:before {
   
   .input-with-copy input {
     flex: 1;
+    min-width: 0;
     background-color: #f5f7fa;
     color: #606266;
   }
@@ -1053,7 +1107,7 @@ input:checked + .slider:before {
   .btn-text {
     background: none;
     border: none;
-    color: #667eea;
+    color: #2563eb;
     cursor: pointer;
     font-size: 0.85rem;
     display: flex;

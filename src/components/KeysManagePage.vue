@@ -952,7 +952,6 @@ const copyKey = async (cardKey) => {
   box-sizing: border-box;
   overflow-x: auto;
   background: #fafbfc;
-  min-height: 100vh;
 }
 
 .section-header {
@@ -960,8 +959,8 @@ const copyKey = async (cardKey) => {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 0;
-  padding: 2rem;
-  background: white;
+  padding: 0 0 1rem;
+  background: transparent;
   border-bottom: 1px solid #e1e5e9;
 }
 
@@ -1149,9 +1148,9 @@ const copyKey = async (cardKey) => {
 .btn-danger,
 .btn-success,
 .btn-warning {
-  padding: 0.75rem 1.5rem;
+  padding: 0.5rem 1rem;
   border: none;
-  border-radius: 8px;
+  border-radius: 6px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1170,12 +1169,12 @@ const copyKey = async (cardKey) => {
 }
 
 .btn-primary {
-  background: #4f46e5;
+  background: #2563eb;
   color: white;
 }
 
 .btn-primary:hover {
-  background: #4338ca;
+  background: #1d4ed8;
   transform: translateY(-1px);
 }
 
@@ -1216,16 +1215,17 @@ const copyKey = async (cardKey) => {
 }
 
 .keys-table {
-  overflow-x: hidden;
+  overflow-x: auto;
   background: white;
   border-radius: 12px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-  margin: 1rem 2rem 2rem;
+  margin: 1rem 0 2rem;
   border: 1px solid #e1e5e9;
 }
 
 .keys-table table {
   width: 100%;
+  min-width: 1220px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -1237,14 +1237,23 @@ const copyKey = async (cardKey) => {
   font-size: 0.9rem;
 }
 
-.keys-table th:nth-child(1) { width: 4%; }   /* ID */
-.keys-table th:nth-child(2) { width: 20%; }  /* 卡密 */
+.keys-table th:nth-child(1) { width: 5%; }   /* ID */
+.keys-table th:nth-child(2) { width: 18%; }  /* 卡密 */
 .keys-table th:nth-child(3) { width: 7%; }   /* 类型 */
 .keys-table th:nth-child(4) { width: 7%; }   /* 状态 */
-.keys-table th:nth-child(5) { width: 10%; }  /* 机器码 */
+.keys-table th:nth-child(5) { width: 11%; }  /* 机器码 */
 .keys-table th:nth-child(6) { width: 13%; }  /* 创建时间 */
-.keys-table th:nth-child(7) { width: 17%; }  /* 剩余时间/次数（倒计时） */
-.keys-table th:nth-child(8) { width: 22%; }  /* 操作 */
+.keys-table th:nth-child(7) { width: 15%; }  /* 剩余时间/次数（倒计时） */
+.keys-table th:nth-child(8) { width: 24%; }  /* 操作 */
+
+.keys-table th:nth-child(3),
+.keys-table th:nth-child(4),
+.keys-table th:nth-child(8),
+.keys-table td:nth-child(3),
+.keys-table td:nth-child(4),
+.keys-table td:nth-child(8) {
+  text-align: center;
+}
 
 .keys-table th,
 .keys-table td {
@@ -1310,7 +1319,7 @@ const copyKey = async (cardKey) => {
 
 .machine-code-empty {
   font-size: 0.75rem;
-  color: #a1a1aa;
+  color: #6b7280;
 }
 
 .machine-code-edit {
@@ -1534,7 +1543,27 @@ const copyKey = async (cardKey) => {
   gap: 0.25rem;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+.action-buttons .btn-sm {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding-left: 1.25rem;
+  padding-right: 1.25rem;
+  text-align: center;
+  min-width: 68px;
+  white-space: nowrap;
+}
+
+.action-buttons .btn-sm i {
+  position: absolute;
+  left: 0.4rem;
+  width: 1em;
+  text-align: center;
 }
 
 .modal-overlay {
@@ -1543,6 +1572,8 @@ const copyKey = async (cardKey) => {
   left: 0;
   width: 100%;
   height: 100%;
+  padding: 1rem;
+  overflow-y: auto;
   background: rgba(0, 0, 0, 0.5);
   display: flex;
   align-items: center;
@@ -1555,6 +1586,9 @@ const copyKey = async (cardKey) => {
   border-radius: 8px;
   width: 90%;
   max-width: 500px;
+  max-height: calc(100vh - 2rem);
+  display: flex;
+  flex-direction: column;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
 }
 
@@ -1563,6 +1597,7 @@ const copyKey = async (cardKey) => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .modal-header h3 {
@@ -1590,6 +1625,9 @@ const copyKey = async (cardKey) => {
 
 .modal-body {
   padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
 }
 
 .form-group {
@@ -1633,11 +1671,12 @@ const copyKey = async (cardKey) => {
   gap: 0.75rem;
   justify-content: flex-end;
   padding: 0 1.5rem 1.5rem;
+  flex-shrink: 0;
 }
 
 /* 分页样式 */
 .pagination-container {
-  padding: 1.5rem 2rem;
+  padding: 1.5rem 0;
   background: white;
   border-top: 1px solid #e1e5e9;
 }
@@ -1760,15 +1799,15 @@ const copyKey = async (cardKey) => {
 /* 响应式设计 */
 @media (max-width: 1200px) {
   .keys-table {
-    margin: 0 1rem 2rem;
+    margin: 0 0 2rem;
   }
-  
+
   .section-header {
-    padding: 1.5rem 1rem;
+    padding: 0 0 1rem;
   }
 
   .pagination-container {
-    padding: 1.5rem 1rem;
+    padding: 1.5rem 0;
   }
 }
 
@@ -1777,7 +1816,7 @@ const copyKey = async (cardKey) => {
     flex-direction: column;
     gap: 1rem;
     align-items: stretch;
-    padding: 1rem;
+    padding: 0 0 1rem;
   }
 
   .section-header h2 {
@@ -1787,7 +1826,7 @@ const copyKey = async (cardKey) => {
 
   .keys-table {
     font-size: 0.875rem;
-    margin: 0 0.5rem 1rem;
+    margin: 0 0 1rem;
     border-radius: 8px;
   }
 
@@ -1796,14 +1835,10 @@ const copyKey = async (cardKey) => {
     padding: 0.75rem 0.5rem;
   }
 
-  .action-buttons {
-    flex-direction: column;
-    gap: 0.25rem;
-  }
-
   .modal-content {
-    margin: 1rem;
-    width: calc(100% - 2rem);
+    margin: 0;
+    width: 100%;
+    max-height: calc(100vh - 1rem);
     border-radius: 8px;
   }
 
@@ -1816,8 +1851,8 @@ const copyKey = async (cardKey) => {
   .btn-primary,
   .btn-secondary,
   .btn-danger {
-    padding: 0.75rem 1rem;
-    font-size: 0.875rem;
+    padding: 0.5rem 0.75rem;
+    font-size: 0.8125rem;
   }
 
   .pagination-container {
@@ -1863,13 +1898,6 @@ const copyKey = async (cardKey) => {
   .keys-table {
     border-radius: 0;
     margin: 0 0 1rem;
-  }
-  
-  .modal-content {
-    border-radius: 0;
-    margin: 0;
-    width: 100%;
-    height: 100%;
   }
 
   .pagination-container {

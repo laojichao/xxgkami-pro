@@ -22,6 +22,7 @@
     </div>
     
     <div class="user-list">
+      <div v-if="loading" class="loading-state">加载中...</div>
       <div class="user-card" v-for="user in users" :key="user.id">
         <div class="user-info">
           <div class="user-header">
@@ -32,10 +33,6 @@
           </div>
           
           <div class="user-meta">
-            <div class="meta-item">
-              <span class="label">ID:</span>
-              <span class="value">{{ user.id }}</span>
-            </div>
             <div class="meta-item">
               <span class="label">昵称:</span>
               <span class="value">{{ user.nickname || '-' }}</span>
@@ -56,6 +53,12 @@
         </div>
         
         <div class="user-actions">
+          <button class="btn-secondary" @click="openWalletModal(user)">
+            余额/流水
+          </button>
+          <button v-if="isSuperAdmin" class="btn-warning" @click="openAdjustModal(user)">
+            调账
+          </button>
           <button class="btn-secondary" @click="openEditModal(user)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
             编辑
@@ -177,12 +180,86 @@
         </div>
       </div>
     </div>
+    <!-- 余额与流水弹窗 -->
+    <div class="modal-overlay" v-if="walletModalVisible" @click.self="walletModalVisible = false">
+      <div class="modal-content wallet-modal">
+        <div class="modal-header">
+          <h3>{{ walletUser?.username }} 的余额</h3>
+          <button class="close-btn" @click="walletModalVisible = false">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="wallet-summary">
+            <span class="wallet-label">可用余额</span>
+            <span class="wallet-amount">¥{{ walletData.balance || '0.00' }}</span>
+            <button v-if="isSuperAdmin" class="btn-primary" @click="openAdjustModal(walletUser)">调账</button>
+          </div>
+          <div v-if="walletLoading" class="loading-state">加载中...</div>
+          <table v-else class="wallet-table">
+            <thead>
+              <tr><th>类型</th><th>金额</th><th>余额</th><th>业务单号</th><th>备注</th><th>时间</th></tr>
+            </thead>
+            <tbody>
+              <tr v-for="tx in walletTransactions" :key="tx.id">
+                <td>{{ walletTxTypeText(tx.type) }}</td>
+                <td :class="tx.amountCents >= 0 ? 'amount-positive' : 'amount-negative'">{{ tx.amountCents >= 0 ? '+' : '' }}¥{{ tx.amount }}</td>
+                <td>¥{{ tx.balanceAfter }}</td>
+                <td>{{ tx.bizNo || '-' }}</td>
+                <td>{{ tx.remark || '-' }}</td>
+                <td>{{ formatDate(tx.createTime) }}</td>
+              </tr>
+              <tr v-if="walletTransactions.length === 0"><td colspan="6" class="empty-cell">暂无流水</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 调账弹窗（仅 super_admin） -->
+    <div class="modal-overlay" v-if="adjustModalVisible" @click.self="adjustModalVisible = false">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>余额调账 - {{ adjustForm.username }}</h3>
+          <button class="close-btn" @click="adjustModalVisible = false">&times;</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label>方向</label>
+            <div class="custom-select-wrapper">
+              <select v-model="adjustForm.direction" class="custom-select">
+                <option value="credit">充值（增加）</option>
+                <option value="debit">扣减（减少）</option>
+              </select>
+              <div class="select-arrow">
+                <svg viewBox="0 0 24 24" width="14" height="14" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+              </div>
+            </div>
+          </div>
+          <div class="form-group">
+            <label>金额（元） <span class="required">*</span></label>
+            <input type="number" min="0.01" step="0.01" v-model="adjustForm.amountYuan" placeholder="例如: 100.00">
+          </div>
+          <div class="form-group">
+            <label>备注原因 <span class="required">*</span></label>
+            <input type="text" v-model="adjustForm.reason" placeholder="请输入调账原因">
+          </div>
+          <div class="form-group">
+            <label>请求号</label>
+            <input type="text" v-model="adjustForm.requestId" disabled>
+            <small class="form-tip">同一请求号重复提交不会重复扣款/充值。</small>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn-secondary" @click="adjustModalVisible = false">取消</button>
+          <button class="btn-primary" @click="submitAdjust" :disabled="adjustLoading">{{ adjustLoading ? '提交中...' : '确认调账' }}</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
-import { userApi } from '../services/api.js'
+import { userApi, adminWalletApi } from '../services/api.js'
 
 const users = ref([])
 const loading = ref(false)
@@ -191,6 +268,31 @@ const pageSize = ref(10)
 const total = ref(0)
 const searchKeyword = ref('')
 const totalPages = computed(() => Math.ceil(total.value / pageSize.value))
+
+const isSuperAdmin = computed(() => {
+  try {
+    const info = JSON.parse(localStorage.getItem('userInfo') || '{}')
+    return info.isSuperAdmin === true || info.role === 'super_admin'
+  } catch (e) {
+    return false
+  }
+})
+
+const walletModalVisible = ref(false)
+const walletUser = ref(null)
+const walletData = reactive({ balanceCents: 0, balance: '0.00' })
+const walletTransactions = ref([])
+const walletLoading = ref(false)
+const adjustModalVisible = ref(false)
+const adjustLoading = ref(false)
+const adjustForm = reactive({
+  userId: null,
+  username: '',
+  direction: 'credit',
+  amountYuan: null,
+  reason: '',
+  requestId: ''
+})
 
 // Modal state
 const showModal = ref(false)
@@ -237,6 +339,89 @@ const fetchUsers = async () => {
 const handleSearch = () => {
   currentPage.value = 1
   fetchUsers()
+}
+
+const walletTxTypeText = (type) => {
+  const texts = { payment: '余额支付', refund: '退款', admin_adjust: '管理员调账', recharge: '余额充值' }
+  return texts[type] || type || '未知'
+}
+
+const openWalletModal = async (user) => {
+  walletUser.value = user
+  walletModalVisible.value = true
+  await Promise.all([fetchUserWallet(user.id), fetchUserWalletTransactions(user.id)])
+}
+
+const fetchUserWallet = async (userId) => {
+  try {
+    const res = await adminWalletApi.getUserWallet(userId)
+    if (res.success && res.data) {
+      walletData.balanceCents = Number(res.data.balanceCents || 0)
+      walletData.balance = res.data.balance || '0.00'
+    }
+  } catch (e) {
+    console.error('Failed to fetch user wallet:', e)
+    alert('获取余额失败: ' + e.message)
+  }
+}
+
+const fetchUserWalletTransactions = async (userId) => {
+  walletLoading.value = true
+  try {
+    const res = await adminWalletApi.getUserTransactions(userId, { page: 1, size: 100 })
+    if (res.success && res.data) {
+      walletTransactions.value = res.data.items || []
+    }
+  } catch (e) {
+    console.error('Failed to fetch wallet transactions:', e)
+    alert('获取余额流水失败: ' + e.message)
+  } finally {
+    walletLoading.value = false
+  }
+}
+
+const openAdjustModal = (user) => {
+  if (!isSuperAdmin.value) return
+  adjustForm.userId = user.id
+  adjustForm.username = user.username
+  adjustForm.direction = 'credit'
+  adjustForm.amountYuan = null
+  adjustForm.reason = ''
+  adjustForm.requestId = 'ui-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+  adjustModalVisible.value = true
+}
+
+const submitAdjust = async () => {
+  if (!adjustForm.amountYuan || Number(adjustForm.amountYuan) <= 0) {
+    alert('请输入大于0的金额')
+    return
+  }
+  if (!adjustForm.reason.trim()) {
+    alert('请输入调账原因')
+    return
+  }
+  adjustLoading.value = true
+  try {
+    const res = await adminWalletApi.adjust(adjustForm.userId, {
+      amountCents: Math.round(Number(adjustForm.amountYuan) * 100),
+      direction: adjustForm.direction,
+      reason: adjustForm.reason.trim(),
+      requestId: adjustForm.requestId
+    })
+    if (!res.success) {
+      throw new Error(res.message || '调账失败')
+    }
+    alert('调账成功')
+    adjustModalVisible.value = false
+    if (walletModalVisible.value && walletUser.value?.id === adjustForm.userId) {
+      await Promise.all([fetchUserWallet(adjustForm.userId), fetchUserWalletTransactions(adjustForm.userId)])
+    }
+  } catch (e) {
+    console.error('Adjust failed:', e)
+    alert('调账失败: ' + e.message)
+  } finally {
+    adjustLoading.value = false
+  }
 }
 
 const goToPage = (page) => {
@@ -440,13 +625,12 @@ const handleDeleteUser = async (id) => {
 }
 
 .meta-item .label {
-  color: #9ca3af;
+  color: #6b7280;
   min-width: 60px;
 }
 
 .meta-item .value {
   color: #4b5563;
-  font-family: 'Courier New', monospace;
 }
 
 .user-actions {
@@ -465,15 +649,15 @@ const handleDeleteUser = async (id) => {
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  font-size: 0.85rem;
+  font-size: 0.875rem;
   font-weight: 500;
   transition: all 0.3s ease;
   box-sizing: border-box;
   text-decoration: none;
 }
 
-.btn-primary { background: #4f46e5; color: white; }
-.btn-primary:hover { background: #4338ca; transform: translateY(-1px); }
+.btn-primary { background: #2563eb; color: white; }
+.btn-primary:hover { background: #1d4ed8; transform: translateY(-1px); }
 
 .btn-secondary { background: #6b7280; color: white; }
 .btn-secondary:hover { background: #4b5563; transform: translateY(-1px); }
@@ -552,6 +736,9 @@ const handleDeleteUser = async (id) => {
   border-radius: 8px;
   width: 500px;
   max-width: 90%;
+  max-height: calc(100vh - 2rem);
+  display: flex;
+  flex-direction: column;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
   animation: modalSlideUp 0.3s ease-out;
 }
@@ -566,6 +753,7 @@ const handleDeleteUser = async (id) => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .modal-header h3 {
@@ -597,6 +785,9 @@ const handleDeleteUser = async (id) => {
 
 .modal-body {
   padding: 1.5rem;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
 }
 
 .form-group {
@@ -638,6 +829,8 @@ const handleDeleteUser = async (id) => {
   display: flex;
   justify-content: flex-end;
   gap: 1rem;
+  flex-shrink: 0;
+  background: #ffffff;
 }
 
 /* Custom Select */
@@ -672,6 +865,13 @@ const handleDeleteUser = async (id) => {
   background: #f9fafb;
   border-radius: 8px;
   border: 2px dashed #e5e7eb;
+}
+
+.loading-state {
+  text-align: center;
+  padding: 2rem;
+  color: #6b7280;
+  font-size: 0.9rem;
 }
 
 .empty-icon {
@@ -731,5 +931,77 @@ const handleDeleteUser = async (id) => {
   .pagination {
     justify-content: center;
   }
+
+  .pagination-container {
+    justify-content: center;
+  }
+}
+
+.wallet-modal {
+  max-width: 900px;
+  width: 92vw;
+}
+
+.wallet-summary {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  background: #f8fafc;
+  border-radius: 8px;
+}
+
+.wallet-label {
+  color: #6b7280;
+  font-size: 0.9rem;
+}
+
+.wallet-amount {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #dc2626;
+  flex: 1;
+}
+
+.wallet-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.wallet-table th,
+.wallet-table td {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 0.6rem;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.wallet-table th {
+  background: #f9fafb;
+  color: #374151;
+  font-weight: 600;
+}
+
+.amount-positive {
+  color: #16a34a;
+}
+
+.amount-negative {
+  color: #dc2626;
+}
+
+.empty-cell {
+  text-align: center !important;
+  color: #9ca3af;
+  padding: 2rem !important;
+}
+
+.form-tip {
+  display: block;
+  margin-top: 0.35rem;
+  color: #9ca3af;
+  font-size: 0.8rem;
 }
 </style>

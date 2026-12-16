@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"gorm.io/gorm"
+
 	"xxgkami/backend/internal/model"
 	"xxgkami/backend/internal/util"
 )
@@ -99,6 +101,9 @@ func (s *WeChatService) JSSDKConfig(pageURL string) (map[string]any, error) {
 
 func (s *WeChatService) Login(code string) (map[string]any, error) {
 	settings := &SettingsService{Core: s.Core}
+	if settings.Get("wechat_login_enabled", "false") != "true" {
+		return nil, NewAppError(403, "微信登录未启用")
+	}
 	appID := settings.Get("wechat_appid", "")
 	secret := settings.Get("wechat_secret", "")
 	if appID == "" || secret == "" {
@@ -123,20 +128,36 @@ func (s *WeChatService) Login(code string) (map[string]any, error) {
 	var social model.SocialUser
 	if err := s.Core.DB.Where("social_uid = ? AND social_type = ?", session.OpenID, "wechat").First(&social).Error; err == nil {
 		var user model.User
-		if err := s.Core.DB.First(&user, social.UserID).Error; err == nil {
-			return s.loginResult(&user)
+		if err := s.Core.DB.First(&user, social.UserID).Error; err != nil {
+			return nil, NewAppError(400, "微信绑定用户不存在")
 		}
+		if user.Status != 1 {
+			return nil, NewAppError(403, "账号已被禁用")
+		}
+		return s.loginResult(&user)
 	}
-	registerToken, _ := s.Core.JWT.Sign(util.JWTClaims{"socialUid": session.OpenID, "socialType": "wechat", "nickname": "微信用户"}, "register", 10*time.Minute)
+	registerToken, err := s.Core.JWT.Sign(util.JWTClaims{"socialUid": session.OpenID, "socialType": "wechat", "nickname": "微信用户"}, "register", 10*time.Minute)
+	if err != nil {
+		return nil, fmt.Errorf("生成注册令牌失败: %w", err)
+	}
 	return map[string]any{"needRegister": true, "registerToken": registerToken, "nickname": "微信用户"}, nil
 }
 
 func (s *WeChatService) loginResult(user *model.User) (map[string]any, error) {
-	access, _ := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
-	refresh, _ := s.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	access, err := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if err != nil {
+		return nil, fmt.Errorf("生成访问令牌失败: %w", err)
+	}
+	refresh, err := s.Core.JWT.RefreshToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
+	if err != nil {
+		return nil, fmt.Errorf("生成刷新令牌失败: %w", err)
+	}
 	now := time.Now()
-	s.Core.DB.Model(user).Updates(map[string]any{"last_login_time": now, "login_count": user.LoginCount + 1,
-		"access_token": access, "refresh_token": refresh})
+	if err := s.Core.DB.Model(user).Updates(map[string]any{"last_login_time": now,
+		"login_count":  gorm.Expr("login_count + 1"),
+		"access_token": access, "refresh_token": refresh}).Error; err != nil {
+		return nil, err
+	}
 	return map[string]any{"token": access, "refreshToken": refresh, "userInfo": map[string]any{
 		"id": user.ID, "username": user.Username, "nickname": user.Nickname, "avatar": user.Avatar, "role": "user"}}, nil
 }

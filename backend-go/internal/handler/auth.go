@@ -210,6 +210,12 @@ func (h *Handler) TotpEnable(c *gin.Context) {
 }
 
 func (h *Handler) TotpDisable(c *gin.Context) {
+	var req struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	// Body is optional for older clients; the service still requires proof.
+	_ = c.ShouldBindJSON(&req)
 	id := claimID(c)
 	if id == 0 {
 		Fail(c, 401, "请先登录")
@@ -217,7 +223,7 @@ func (h *Handler) TotpDisable(c *gin.Context) {
 	}
 	role, _ := c.Get("role")
 	roleStr, _ := role.(string)
-	if err := service.NewAuthService(h.Core).TotpDisable(id, roleStr); err != nil {
+	if err := service.NewAuthService(h.Core).TotpDisable(id, roleStr, req.Password, req.Code); err != nil {
 		HandleError(c, err)
 		return
 	}

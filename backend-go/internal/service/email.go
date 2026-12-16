@@ -49,6 +49,12 @@ func (e *EmailService) SendWithOverrides(overrides map[string]string, to, subjec
 }
 
 func (e *EmailService) sendWithConfig(overrides map[string]string, to, subject, htmlBody string) error {
+	to = strings.TrimSpace(to)
+	// Validate recipients strictly: this string goes into the To: header and
+	// the SMTP RCPT command, so CR/LF or malformed addresses must never pass.
+	if !validEmail(to) {
+		return fmt.Errorf("收件人邮箱格式无效")
+	}
 	cfg := e.config(overrides)
 	if overrides != nil && (cfg.Host == "" || cfg.Email == "" || cfg.Password == "") {
 		return fmt.Errorf("SMTP 配置不完整（服务器/邮箱/密码）")
@@ -115,6 +121,10 @@ func (e *EmailService) SendVerificationEmail(to, code, codeType string) error {
 }
 
 func (e *EmailService) SendTestEmail(to string, overrides map[string]string) error {
+	cfg := e.config(overrides)
+	if cfg.Host == "" || cfg.Email == "" || cfg.Password == "" {
+		return fmt.Errorf("SMTP 配置不完整（服务器/邮箱/密码）")
+	}
 	return e.SendWithOverrides(overrides, to, "测试邮件 - XXG卡密系统",
 		`<p>这是一封测试邮件，说明您的 SMTP 配置正确。</p><p>XXG卡密系统</p>`)
 }

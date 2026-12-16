@@ -26,6 +26,10 @@ func (h *Handler) OpenAPIUseCard(c *gin.Context) {
 		_ = c.ShouldBindJSON(&req)
 		req.Normalize()
 	}
+	// Keep the documented GET/POST api_key parameters working for existing
+	// clients, but never scan arbitrary body fields for a key (that is what
+	// made CustomUse vulnerable to key guessing). The header wins when both
+	// are supplied.
 	apiKey := firstNonEmpty(c.GetHeader("X-API-KEY"), req.APIKey)
 	if apiKey == "" {
 		c.JSON(401, gin.H{"code": 401, "message": "API Key is required", "success": false})
@@ -60,9 +64,7 @@ func (h *Handler) OpenAPIUseCard(c *gin.Context) {
 		return
 	}
 	service.NewApiKeyService(h.Core).UpdateUsage(key.ID)
-	safe := *card
-	safe.EncryptedKey = ""
-	c.JSON(200, gin.H{"code": 200, "message": "Card used successfully", "success": true, "data": safe})
+	c.JSON(200, gin.H{"code": 200, "message": "Card used successfully", "success": true, "data": openAPICardData(card)})
 }
 
 type customParam struct {
@@ -101,17 +103,7 @@ func (h *Handler) CustomUse(c *gin.Context) {
 			}
 		}
 	}
-	apiKeySecret := c.Param("apiKey")
-	if apiKeySecret == "" {
-		for _, v := range values {
-			if len(v) >= 10 {
-				if _, err := service.NewApiKeyService(h.Core).FindBySecret(v); err == nil {
-					apiKeySecret = v
-					break
-				}
-			}
-		}
-	}
+	apiKeySecret := firstNonEmpty(c.Param("apiKey"), c.GetHeader("X-API-KEY"))
 	apiKey, err := service.NewApiKeyService(h.Core).FindBySecret(apiKeySecret)
 	if err != nil {
 		c.JSON(200, gin.H{"success": false, "message": "Invalid API Key"})
@@ -154,7 +146,7 @@ func (h *Handler) CustomUse(c *gin.Context) {
 	}
 	statusKey := "success"
 	if useErr != nil {
-		statusKey = classifyCustomError(useErr.Error())
+		statusKey = classifyCustomError(useErr)
 	} else {
 		service.NewApiKeyService(h.Core).UpdateUsage(apiKey.ID)
 	}
@@ -189,29 +181,59 @@ func errorMessage(err error) string {
 	return err.Error()
 }
 
-func classifyCustomError(msg string) string {
-	switch {
-	case strings.Contains(msg, "不存在") || strings.Contains(msg, "无效"):
+func classifyCustomError(err error) string {
+	switch service.ErrorKindOf(err) {
+	case service.ErrKindNotFound:
 		return "not_found"
-	case strings.Contains(msg, "过期"):
+	case service.ErrKindExpired:
 		return "expired"
-	case strings.Contains(msg, "续期合并"):
+	case service.ErrKindMerged:
 		return "merged"
-	case strings.Contains(msg, "同机同规格"):
+	case service.ErrKindSpecOnceUsed:
 		return "spec_once_used"
-	case strings.Contains(msg, "必须提供机器码"):
+	case service.ErrKindMachineCodeNeeded:
 		return "machine_code_required"
-	case strings.Contains(msg, "次数已用尽"):
-		return "no_count"
-	case strings.Contains(msg, "不允许重复验证"):
-		return "reverify_denied"
-	case strings.Contains(msg, "机器码不匹配") || strings.Contains(msg, "绑定机器"):
+	case service.ErrKindMachineCodeInvalid:
 		return "machine_code_mismatch"
-	case strings.Contains(msg, "停止使用") || strings.Contains(msg, "停用"):
+	case service.ErrKindNoCount:
+		return "no_count"
+	case service.ErrKindReverifyDenied:
+		return "reverify_denied"
+	case service.ErrKindUsed:
 		return "used"
 	default:
 		return "error"
 	}
+}
+
+// openAPICardData intentionally returns an explicit whitelist. Card keys,
+// encrypted blobs and device identifiers must never leave the server.
+func openAPICardData(card *model.Card) gin.H {
+	data := gin.H{
+		"card_type":       card.CardType,
+		"duration":        card.Duration,
+		"total_count":     card.TotalCount,
+		"remaining_count": card.RemainingCount,
+		"status":          card.Status,
+		"verify_method":   card.VerifyMethod,
+		"allow_reverify":  card.AllowReverify,
+	}
+	if card.ExpireTime != nil {
+		data["expire_time"] = card.ExpireTime.Format("2006-01-02 15:04:05")
+	} else {
+		data["expire_time"] = nil
+	}
+	if card.MachineCode != "" {
+		data["machine_code"] = maskOpenAPIValue(card.MachineCode)
+	}
+	return data
+}
+
+func maskOpenAPIValue(value string) string {
+	if len(value) <= 8 {
+		return "****"
+	}
+	return value[:4] + "****" + value[len(value)-4:]
 }
 
 func customVariable(name string, card *model.Card, apiKey *model.ApiKey, err error, statusCode int) any {
@@ -234,7 +256,7 @@ func customVariable(name string, card *model.Card, apiKey *model.ApiKey, err err
 	}
 	switch name {
 	case "card_key":
-		return card.CardKey
+		return maskOpenAPIValue(card.CardKey)
 	case "remaining_time":
 		return formatRemainingTime(card)
 	case "remaining_count":
@@ -258,7 +280,10 @@ func customVariable(name string, card *model.Card, apiKey *model.ApiKey, err err
 		}
 		return "no"
 	case "machine_code":
-		return card.MachineCode
+		if card.MachineCode == "" {
+			return ""
+		}
+		return maskOpenAPIValue(card.MachineCode)
 	}
 	return ""
 }

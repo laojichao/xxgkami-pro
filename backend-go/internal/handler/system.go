@@ -1,7 +1,9 @@
 package handler
 
 import (
+	"hash/crc32"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -59,36 +61,50 @@ func (h *Handler) CreateBackup(c *gin.Context) {
 // ---- online users ----
 
 func (h *Handler) OnlineLogin(c *gin.Context) {
-	var req struct {
-		UserID   any    `json:"userId"`
-		Username string `json:"username"`
-		Nickname string `json:"nickname"`
-	}
-	_ = c.ShouldBindJSON(&req)
-	h.Online.UserOnline(anyUint(req.UserID), req.Username, req.Nickname, c.GetString("sessionID"), c.ClientIP())
+	userID, username := h.onlineIdentity(c)
+	h.Online.UserOnline(userID, username, "", c.GetString("sessionID"), c.ClientIP())
 	c.String(200, "用户上线成功")
 }
 
 func (h *Handler) OnlineLogout(c *gin.Context) {
-	var req struct {
-		UserID any `json:"userId"`
-	}
-	_ = c.ShouldBindJSON(&req)
-	h.Online.UserOffline(anyUint(req.UserID))
+	userID, _ := h.onlineIdentity(c)
+	h.Online.UserOffline(userID)
 	c.String(200, "用户下线成功")
 }
 
 func (h *Handler) OnlineHeartbeat(c *gin.Context) {
-	var req struct {
-		UserID any `json:"userId"`
-	}
-	_ = c.ShouldBindJSON(&req)
-	h.Online.UpdateActivity(anyUint(req.UserID))
+	userID, _ := h.onlineIdentity(c)
+	h.Online.UpdateActivity(userID)
 	c.String(200, "活动时间更新成功")
 }
 
+// onlineIdentity derives identity exclusively from the authenticated token.
+// Anonymous callers receive a deterministic, non-privileged guest ID based on
+// their client IP; body-supplied user IDs are never trusted.
+func (h *Handler) onlineIdentity(c *gin.Context) (uint, string) {
+	if id := h.currentUserID(c); id > 0 {
+		username, _ := c.Get("username")
+		name, _ := username.(string)
+		return id, name
+	}
+	guestID := uint(crc32.ChecksumIEEE([]byte(c.ClientIP()))) | 1<<31
+	return guestID, "游客"
+}
+
 func (h *Handler) OnlineCheck(c *gin.Context) {
+	self := h.currentUserID(c)
+	if self == 0 {
+		Fail(c, 401, "请先登录")
+		return
+	}
 	id, _ := strconv.Atoi(c.Param("userId"))
+	if uint(id) != self {
+		role := c.GetString("role")
+		if role != "admin" && role != "super_admin" {
+			Fail(c, 403, "无权查看其他用户在线状态")
+			return
+		}
+	}
 	Success(c, gin.H{"userId": id, "isOnline": h.Online.IsOnline(uint(id))})
 }
 
@@ -120,7 +136,7 @@ func (h *Handler) CheckUpdate(c *gin.Context) {
 func (h *Handler) OAuthLogin(c *gin.Context) {
 	provider := c.Param("type")
 	c.SetCookie("oauth_type", provider, 300, "/", "", false, true)
-	url, err := service.NewOAuthService(h.Core).GetLoginURL(provider)
+	url, err := service.NewOAuthService(h.Core).GetLoginURL(provider, uint(h.currentUserID(c)))
 	if err != nil {
 		HandleError(c, err)
 		return
@@ -137,12 +153,20 @@ func (h *Handler) OAuthCallback(c *gin.Context) {
 		provider = "qq"
 	}
 	code := c.Query("code")
-	result, err := service.NewOAuthService(h.Core).HandleCallback(provider, code)
+	state := c.Query("state")
+	if state == "" {
+		state = c.PostForm("state")
+	}
+	result, err := service.NewOAuthService(h.Core).HandleCallback(provider, code, state, c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
 		c.Redirect(302, "/#/oauth/callback?error="+err.Error())
 		return
 	}
 	svc := service.NewOAuthService(h.Core)
+	if bound, _ := result["bound"].(bool); bound {
+		c.Redirect(302, "/#/oauth/callback?bound=true")
+		return
+	}
 	if need, _ := result["needRegister"].(bool); need {
 		nick, _ := result["nickname"].(string)
 		token, _ := result["registerToken"].(string)
@@ -162,9 +186,28 @@ func (h *Handler) PaymentPay(c *gin.Context) {
 		PaymentMethod string `json:"paymentMethod"`
 	}
 	_ = c.ShouldBindJSON(&req)
+	// Login is required: without ownership checks anyone could mint a payment
+	// URL for an arbitrary order number.
+	userID := h.currentUserID(c)
+	if userID == 0 {
+		Fail(c, 401, "请先登录")
+		return
+	}
 	var order model.Order
 	if err := h.Core.DB.Where("order_no = ?", req.OrderNo).First(&order).Error; err != nil {
 		Fail(c, 404, "订单不存在")
+		return
+	}
+	if order.UserID != userID {
+		Fail(c, 403, "无权操作此订单")
+		return
+	}
+	if order.Status != "pending" {
+		Fail(c, 400, "订单状态已变更，无法继续支付")
+		return
+	}
+	if order.PaymentMethod == "balance" || strings.EqualFold(strings.TrimSpace(req.PaymentMethod), "balance") {
+		Fail(c, 400, "该订单为余额支付订单，请使用余额支付")
 		return
 	}
 	url, err := service.NewPaymentService(h.Core).CreatePaymentURL(&order, req.PaymentMethod)
@@ -204,10 +247,17 @@ func (h *Handler) PaymentReturn(c *gin.Context) {
 			params[k] = v[0]
 		}
 	}
-	_ = service.NewPaymentService(h.Core).HandleNotify(params)
+	// The return URL must reflect the real order state. A user whose payment
+	// failed (or was never verified) must not land on a success page.
+	status := "success"
+	if err := service.NewPaymentService(h.Core).HandleNotify(params); err != nil {
+		// HandleNotify is idempotent: a completed order replays without
+		// error, so this branch means the payment genuinely did not verify.
+		status = "pending"
+	}
 	site := (&service.SettingsService{Core: h.Core}).Get("site_url", "http://localhost:5173")
 	site = util.TrimSiteURL(site)
-	c.Redirect(302, site+"/#/user?payment=success")
+	c.Redirect(302, site+"/#/user?payment="+status)
 }
 
 // ---- webhook test ----

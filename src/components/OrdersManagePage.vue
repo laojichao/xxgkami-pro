@@ -204,7 +204,7 @@
             <div class="info-row">
               <div class="info-item">
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
-                <span>{{ order.payment_method }}</span>
+                <span>{{ getPaymentMethodText(order.payment_method) }}</span>
               </div>
             </div>
           </div>
@@ -214,13 +214,20 @@
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
               查看详情
             </button>
-            <button 
-              v-if="order.status === 'pending'"
-              class="btn-success" 
+            <button
+              v-if="order.status === 'pending' && order.payment_method !== 'balance'"
+              class="btn-success"
               @click="updateOrderStatus(order.order_id, 'completed')"
             >
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>
               完成
+            </button>
+            <button
+              v-if="order.status === 'completed' && order.payment_method === 'balance' && isSuperAdmin"
+              class="btn-warning"
+              @click="refundBalanceOrder(order)"
+            >
+              退款
             </button>
             <button 
               v-if="order.status === 'pending'"
@@ -347,7 +354,7 @@
               </div>
               <div class="detail-item">
                 <label>支付方式：</label>
-                <span>{{ selectedOrder.payment_method }}</span>
+                <span>{{ getPaymentMethodText(selectedOrder.payment_method) }}</span>
               </div>
             </div>
           </div>
@@ -428,8 +435,39 @@
 
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
-import { orderApi } from '../services/api'
+import { orderApi, adminWalletApi } from '../services/api'
 import { copyToClipboard } from '../utils/clipboard.js'
+
+const isSuperAdmin = computed(() => {
+  try {
+    const info = JSON.parse(localStorage.getItem('userInfo') || '{}')
+    return info.isSuperAdmin === true || info.role === 'super_admin'
+  } catch (e) {
+    return false
+  }
+})
+
+const getPaymentMethodText = (method) => {
+  const texts = { balance: '余额支付', alipay: '支付宝', wxpay: '微信', qqpay: 'QQ钱包' }
+  return texts[method] || method || '-'
+}
+
+const refundBalanceOrder = async (order) => {
+  const reason = prompt('请输入退款原因（退款后未使用的卡密将被停用）：')
+  if (!reason || !reason.trim()) return
+  if (!confirm(`确定要退款订单 ${order.order_id} 吗？退款金额 ¥${order.total_price}`)) return
+  try {
+    const res = await adminWalletApi.refundOrder(order.order_id, {
+      reason: reason.trim(),
+      requestId: 'ui-refund-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
+    })
+    if (!res.success) throw new Error(res.message || '退款失败')
+    showToast('退款成功', 'success')
+    getOrders()
+  } catch (e) {
+    showToast('退款失败: ' + (e.message || '未知错误'), 'error')
+  }
+}
 
 // 响应式数据
 const loading = ref(false)
@@ -720,7 +758,7 @@ onMounted(() => {
 <style scoped>
 /* 与「卡密定价管理」页统一的布局与色板：主色 #2563eb、危险 #dc2626、卡片圆角 8px、轻阴影 */
 .orders-manage-page {
-  padding: 1rem;
+  padding: 0;
   width: 100%;
   box-sizing: border-box;
 }
@@ -837,7 +875,7 @@ onMounted(() => {
 .btn-success {
   padding: 0.5rem 1rem;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -1094,6 +1132,8 @@ onMounted(() => {
   gap: 0.45rem;
   font-size: 0.8125rem;
   color: #4b5563;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .info-item svg {
@@ -1215,7 +1255,9 @@ onMounted(() => {
   width: 90%;
   max-width: 600px;
   max-height: 80vh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
 }
 
@@ -1225,6 +1267,7 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .modal-header h3 {
@@ -1250,8 +1293,9 @@ onMounted(() => {
 
 .modal-body {
   padding: 1.25rem;
-  max-height: 400px;
   overflow-y: auto;
+  flex: 1;
+  min-height: 0;
 }
 
 .detail-section {
@@ -1411,11 +1455,21 @@ onMounted(() => {
   gap: 0.75rem;
   justify-content: flex-end;
   padding: 0 1rem 1rem;
+  flex-shrink: 0;
+  background: #ffffff;
 }
 
 .date-range-wrapper {
   display: flex;
   align-items: center;
+}
+
+@media (max-width: 1200px) {
+  .filter-actions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 @media (max-width: 768px) {

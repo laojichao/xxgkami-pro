@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha512"
 	"crypto/x509"
+	"encoding/asn1"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -197,31 +198,31 @@ func asn1MarshalSignature(r, s []byte) ([]byte, error) {
 }
 
 func decodeECDSASignature(der []byte) (r, s *big.Int, err error) {
-	// minimal DER parser for SEQUENCE(INTEGER, INTEGER)
-	if len(der) < 8 || der[0] != 0x30 {
+	// Strict DER: a single SEQUENCE of exactly two INTEGERs with no trailing
+	// bytes. Multi-byte lengths are honored; any surplus data is rejected so
+	// malleated/concatenated signatures cannot verify.
+	var outer asn1.RawValue
+	rest, err := asn1.Unmarshal(der, &outer)
+	if err != nil || outer.Class != asn1.ClassUniversal || outer.Tag != asn1.TagSequence {
 		return nil, nil, errors.New("invalid DER signature")
 	}
-	body := der[2:]
-	if int(der[1]) > len(body) {
-		return nil, nil, errors.New("invalid DER length")
+	if len(rest) != 0 {
+		return nil, nil, errors.New("trailing data after DER signature")
 	}
-	parseInt := func(b []byte) (*big.Int, []byte, error) {
-		if len(b) < 2 || b[0] != 0x02 {
-			return nil, nil, errors.New("invalid INTEGER")
-		}
-		l := int(b[1])
-		if len(b) < 2+l {
-			return nil, nil, errors.New("truncated INTEGER")
-		}
-		v := new(big.Int).SetBytes(b[2 : 2+l])
-		return v, b[2+l:], nil
+	inner := outer.Bytes
+	var ri, si asn1.RawValue
+	rest, err = asn1.Unmarshal(inner, &ri)
+	if err != nil || ri.Class != asn1.ClassUniversal || ri.Tag != asn1.TagInteger {
+		return nil, nil, errors.New("invalid INTEGER r")
 	}
-	r, rest, err := parseInt(body)
-	if err != nil {
-		return nil, nil, err
+	rest2, err := asn1.Unmarshal(rest, &si)
+	if err != nil || si.Class != asn1.ClassUniversal || si.Tag != asn1.TagInteger {
+		return nil, nil, errors.New("invalid INTEGER s")
 	}
-	s, _, err = parseInt(rest)
-	return r, s, err
+	if len(rest2) != 0 {
+		return nil, nil, errors.New("trailing data inside DER signature")
+	}
+	return new(big.Int).SetBytes(ri.Bytes), new(big.Int).SetBytes(si.Bytes), nil
 }
 
 // AdvancedCardPayload is encrypted into advanced card keys.

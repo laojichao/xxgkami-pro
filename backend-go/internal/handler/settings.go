@@ -2,24 +2,26 @@ package handler
 
 import (
 	"encoding/json"
-	"github.com/gin-gonic/gin"
 	"strconv"
+	"strings"
+
+	"github.com/gin-gonic/gin"
 
 	"xxgkami/backend/internal/service"
 )
 
 func (h *Handler) GetAllSettings(c *gin.Context) {
-	values := (&service.SettingsService{Core: h.Core}).All()
-	// Never expose credentials to anonymous visitors; the public home page
-	// only needs presentation settings.
+	svc := &service.SettingsService{Core: h.Core}
 	role, _ := c.Get("role")
 	isAdmin := role == "admin" || role == "super_admin"
 	if !isAdmin {
-		for _, key := range []string{"smtp_password", "epay_key", "oauth_appkey", "api_key", "wechat_appsecret"} {
-			delete(values, key)
-		}
+		// Anonymous visitors only receive the public presentation whitelist;
+		// secrets (SMTP, payment, OAuth, AI, WeChat, binding tokens) never leave
+		// the administrator-only response.
+		SuccessMsg(c, "Success", svc.Public())
+		return
 	}
-	SuccessMsg(c, "Success", values)
+	SuccessMsg(c, "Success", svc.All())
 }
 
 func (h *Handler) SaveSettings(c *gin.Context) {
@@ -37,25 +39,24 @@ func (h *Handler) SaveSettings(c *gin.Context) {
 		return
 	}
 	h.audit(c, "settings.save", "更新系统设置")
+	if sensitive := service.SensitiveSettingKeys(values); len(sensitive) > 0 {
+		h.audit(c, "settings.save.sensitive", "更新敏感设置项: "+strings.Join(sensitive, ","))
+	}
 	SuccessMsg(c, "保存成功", nil)
 }
 
 func (h *Handler) TestEmail(c *gin.Context) {
-	var raw map[string]any
-	if err := c.ShouldBindJSON(&raw); err != nil {
-		Fail(c, 400, "请求参数错误")
-		return
+	var req struct {
+		To string `json:"to"`
 	}
-	req := make(map[string]string, len(raw))
-	for k, v := range raw {
-		req[k] = toStringValue(v)
-	}
-	to := req["to"]
-	if to == "" {
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.To) == "" {
 		Fail(c, 400, "收件人不能为空")
 		return
 	}
-	if err := h.Core.Mail.SendTestEmail(to, req); err != nil {
+	// SMTP host/port/account always come from persisted settings. The request
+	// body can never override them (which would turn this endpoint into an
+	// arbitrary SMTP relay).
+	if err := h.Core.Mail.SendTestEmail(strings.TrimSpace(req.To), nil); err != nil {
 		Fail(c, 500, "发送失败: "+err.Error())
 		return
 	}

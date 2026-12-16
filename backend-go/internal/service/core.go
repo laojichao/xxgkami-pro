@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"log"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -44,7 +45,34 @@ func (s *SettingsService) All() map[string]string {
 	s.Core.DB.Find(&rows)
 	out := make(map[string]string, len(rows))
 	for _, r := range rows {
+		// Per-binding tokens are internal credentials and must never be part of
+		// a bulk settings response, even for an administrator UI.
+		if strings.HasPrefix(r.Name, "bind_token:") {
+			continue
+		}
 		out[r.Name] = r.Value
+	}
+	return out
+}
+
+// Public returns only the non-sensitive settings needed by the public site
+// and login page. It is intentionally a whitelist: adding a new secret setting
+// must never make it appear on the anonymous settings endpoint by accident.
+func (s *SettingsService) Public() map[string]string {
+	keys := []string{
+		"site_title", "site_subtitle", "copyright_text",
+		"contact_qq_group", "contact_wechat_qr", "contact_email",
+		"systemName", "systemDescription", "defaultLanguage", "timezone",
+		"api_enabled", "payment_enabled",
+		"balance_enabled", "balance_pay_enabled", "balance_recharge_enabled",
+		"aggregatedLogin", "oauth_login_types", "qqLogin", "authenticatorLogin",
+	}
+	all := s.All()
+	out := make(map[string]string, len(keys))
+	for _, key := range keys {
+		if value, ok := all[key]; ok {
+			out[key] = value
+		}
 	}
 	return out
 }
@@ -70,6 +98,9 @@ func (s *SettingsService) Set(name, value string) error {
 }
 
 func (s *SettingsService) Save(values map[string]string) error {
+	if err := ValidateSettings(values); err != nil {
+		return err
+	}
 	return s.Core.DB.Transaction(func(tx *gorm.DB) error {
 		for k, v := range values {
 			var row model.Setting

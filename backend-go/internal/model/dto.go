@@ -75,6 +75,7 @@ type CreateCardsRequest struct {
 	APIKeyID               *uint  `json:"api_key_id"`
 	StackTimeIfSameMachine bool   `json:"stack_time_if_same_machine"`
 	AllowSelfUnbind        bool   `json:"allow_self_unbind"`
+	OrderNo                string `json:"-"`
 }
 
 type CardUseRequest struct {
@@ -144,6 +145,36 @@ type PricingRequest struct {
 	Value       int     `json:"value"`
 	Price       float64 `json:"price"`
 	Description string  `json:"description"`
+}
+
+// BalancePayRequest pays a pending order from the current user's wallet. The
+// amount is never accepted from the client; it is taken from the order row.
+type BalancePayRequest struct {
+	OrderNo string `json:"orderNo" binding:"required"`
+}
+
+// WalletAdjustRequest is a super-admin wallet credit or debit. AmountCents is
+// always positive; Direction decides whether it is added or subtracted.
+type WalletAdjustRequest struct {
+	AmountCents int64  `json:"amountCents"`
+	Direction   string `json:"direction"`
+	Reason      string `json:"reason"`
+	RequestID   string `json:"requestId"`
+}
+
+// WalletRefundRequest refunds a completed balance order. DisableCards defaults
+// to true when omitted so unused cards cannot be consumed after a refund.
+type WalletRefundRequest struct {
+	Reason       string `json:"reason"`
+	RequestID    string `json:"requestId"`
+	DisableCards *bool  `json:"disableCards"`
+}
+
+// RechargeRequest creates an Epay top-up for the current user. AmountCents
+// keeps the contract in integer cents to avoid float rounding.
+type RechargeRequest struct {
+	AmountCents   int64  `json:"amountCents"`
+	PaymentMethod string `json:"paymentMethod"`
 }
 
 type OAuthClientRequest struct {

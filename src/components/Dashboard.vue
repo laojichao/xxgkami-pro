@@ -454,8 +454,8 @@ onMounted(async () => {
 
 .dashboard-main {
   padding: 2rem;
-  max-width: 1400px;
-  margin: 0 auto;
+  max-width: 1600px;
+  margin: 0;
   width: 100%;
   box-sizing: border-box;
   flex: 1;
@@ -464,11 +464,11 @@ onMounted(async () => {
 @media (max-width: 768px) {
   .dashboard,
   .dashboard.dashboard-sidebar-collapsed {
-    padding-left: 64px;
+    padding-left: 0;
   }
 
   .dashboard-main {
-    padding: 1rem;
+    padding: 4rem 1rem 1rem;
   }
 }
 
@@ -497,12 +497,12 @@ onMounted(async () => {
 
 @media (max-width: 768px) {
   .create-progress-bar {
-    left: 64px;
+    left: 0;
   }
 }
 
 .progress-content {
-  max-width: 1400px;
+  max-width: 1600px;
   margin: 0 auto;
   padding: 12px 2rem;
   position: relative;

@@ -2,7 +2,7 @@
 
 小小怪卡密验证系统 —— 由原 **PHP 版本完整迁移为 Go（Gin + GORM）**，并补全原项目路线图中未完成的开发任务。前端保留 Vue 3 + Element Plus，并新增高级功能页、PWA 与微信小程序。
 
-> 原 Java/Spring Boot 版本保存在 `README-pro-original.md` 与 `_reference/src-pro`；PHP 原始版本保存在 `_reference/src-php`，仅作迁移对照，不再参与构建。
+> 原 Java/Spring Boot 版本的说明保留在 `README-pro-original.md`。PHP/Java 原始源码未随本仓库分发，迁移实现仅以本仓库的 Go 代码为准。
 
 ---
 
@@ -81,8 +81,7 @@
 ├── deployment/                 # nginx.conf、k8s.yaml
 ├── databaes/                   # 原始 SQL 参考
 ├── Dockerfile
-├── docker-compose.yml
-└── _reference/                 # PHP / Java 原版只读参考
+└── docker-compose.yml
 ```
 
 ---
@@ -143,12 +142,18 @@ go test ./...          # 集成测试使用临时 SQLite，无需 MySQL
 | `PORT` | `8080` | HTTP 端口 |
 | `CONTEXT_PATH` | `/api` | API 前缀 |
 | `DB_DRIVER` | `mysql` | `mysql` / `sqlite` |
-| `DB_DSN` | `root:password@tcp(127.0.0.1:3306)/kami?...` | 数据库连接串 |
-| `JWT_SECRET` | 开发默认值 | **生产必须修改** |
+| `DB_DSN` | 无（MySQL 必填） | 数据库连接串；MySQL 未设置时拒绝启动 |
+| `JWT_SECRET` | 无（必填） | HS256 签名密钥，至少 32 字符；未设置时拒绝启动 |
+| `SEED` | `false` | 是否写入演示设置/价格等种子数据 |
+| `SEED_ADMIN_PASSWORD` | 无 | 仅在显式设置时创建一次性 `admin` 账号，首次登录后请立即修改 |
 | `ACCESS_TTL_MIN` / `REFRESH_TTL_MIN` | `60` / `10080` | Token 有效期（分钟） |
 | `UPLOAD_DIR` / `BACKUP_DIR` / `LOG_DIR` / `KEY_DIR` | `uploads` 等 | 数据目录 |
 | `SITE_URL` | `http://localhost:5173` | 站点地址（支付回调、邮件链接），生产环境请改为实际域名 |
 | `CORS_ORIGINS` | `*` | 允许跨域来源 |
+| `TRUSTED_PROXIES` | 空 | 可信反向代理 IP/CIDR（逗号分隔）；默认不信任任何代理，限流/审计使用真实 ClientIP |
+| `HTTP_READ_TIMEOUT_SEC` / `HTTP_WRITE_TIMEOUT_SEC` / `HTTP_IDLE_TIMEOUT_SEC` | `15` / `30` / `60` | HTTP 读/写/空闲超时（秒） |
+| `HTTP_MAX_HEADER_BYTES` / `HTTP_MAX_BODY_BYTES` | `1048576` / `2097152` | 请求头与普通请求体上限（字节） |
+| `UPLOAD_MAX_BODY_BYTES` | `33554432` | 上传路由请求体上限（字节，默认 32 MiB） |
 | `GIN_MODE` | `release` | Gin 运行模式 |
 
 完整示例见 `backend-go/.env.example`。
@@ -171,6 +176,8 @@ go test ./...          # 集成测试使用临时 SQLite，无需 MySQL
 - `POST /v1/use_card`（开放 API，支持 `X-API-KEY`）
 - `GET/POST /verify.php`、`GET/POST /query.php`（兼容原 PHP 验证接口）
 - `POST /custom/{apiKey}/use`（自定义返回格式接口）
+- 余额：`GET /user/wallet`、`GET /user/wallet/transactions`、`POST /payment/balance`、`POST /payment/recharge`、`GET /user/recharge/orders`、`GET|POST /payment/recharge/notify`、`GET|POST /payment/recharge/return`
+- 余额管理：`GET /admin/users/:id/wallet`、`GET /admin/users/:id/wallet/transactions`、`GET /admin/wallet/transactions`、`POST /admin/users/:id/wallet/adjust`、`POST /admin/orders/:orderNo/refund`（后两者仅 super_admin）
 - 高级：`/analytics/*`、`/ai/*`、`/plugins/*`、`/blockchain/*`、`/tenants/*`、`/oauth-clients/*`、`/i18n/*`
 - 健康检查：`GET /api/health`
 
@@ -185,11 +192,42 @@ curl -X POST http://localhost:8080/api/v1/use_card \
 
 ---
 
+## 💰 余额支付
+
+余额模块默认关闭，需在“系统设置 → 支付设置”中同时开启：
+
+- `balance_enabled`：启用余额账户（用户可查看余额/流水）
+- `balance_pay_enabled`：启用余额支付（下单时可选择余额支付）
+- `balance_recharge_enabled`：启用用户自助充值（需同时开启 `balance_enabled`；二期功能，默认关闭）
+- `balance_admin_adjust_limit_cents`：管理员单笔调账上限（整数分）
+- `balance_max_cents`：单用户余额上限（整数分，0 表示不限制）
+
+管理端入口：“用户管理 → 余额/流水”，可查看任意用户余额与流水；**充值/扣减、退款撤销仅 `super_admin` 可操作**，`admin` 只读。所有金额以整数分存储，页面按元展示。
+
+用户自助充值：用户中心“我的余额 → 充值”，单笔 1-100000 元，走 epay 支付；回调地址 `/api/payment/recharge/notify` 独立于订单支付回调，到账金额以服务端充值单 `amount_cents` 为准并精确校验。充值记录可在余额页查看。
+
+退款规则：仅 `completed` 的余额支付订单可退款；任一卡密已使用或停用则整单拒绝退款；未使用卡密退款后会停用；退款幂等键为 `refund:<订单号>`，重复提交不会重复到账。
+
+防绕过守卫：余额订单无法通过管理员"完成订单"、epay 回调、`/payment/pay` 或直接改状态为 `refunded` 绕过扣款/退款校验，只能走 `POST /payment/balance`（扣款发卡）与 `POST /admin/orders/:orderNo/refund`（退款）两条路径。
+
+对账命令（校验 `user_wallets.balance_cents` 与 `wallet_transactions` 最新 `balance_after_cents`、流水累加是否一致，以及余额是否为负）：
+
+```bash
+cd backend-go
+go run ./cmd/reconcile
+# 退出码 0=一致，1=发现差异，2=执行失败
+```
+
+---
+
 ## 🐳 Docker 部署
 
 ```bash
-export MYSQL_ROOT_PASSWORD='strong-password'
-export JWT_SECRET='a-very-long-random-secret'
+export MYSQL_ROOT_PASSWORD='请设置强 root 密码'
+export MYSQL_PASSWORD='请设置强应用数据库密码'
+export DB_DSN="xxgkami:${MYSQL_PASSWORD}@tcp(mysql:3306)/kami?charset=utf8mb4&parseTime=True&loc=Local"
+export JWT_SECRET="$(openssl rand -hex 32)"
+# 首次部署可临时设置 SEED=true 与 SEED_ADMIN_PASSWORD='一次性强密码' 创建管理员
 docker compose up -d --build
 # 访问 http://localhost:8080
 ```
@@ -218,13 +256,13 @@ kubectl apply -f deployment/k8s.yaml
 | `password_verify` | `util.VerifyPassword`（BCrypt，兼容明文） |
 | `sha1($card_key . 'xiaoxiaoguai_card_system_2024')` | `legacyCardSalt` + `util.SHA1Hex`（兼容旧库；新卡仍使用 `sha1(card_key)`） |
 
-数据库结构保持兼容：`cards`、`admins`、`settings`、`api_keys`、`orders`、`users` 等表名与字段不变，可直接接管 PHP 版数据（先备份）。
+数据库结构保持兼容：`cards`、`admins`、`settings`、`api_keys`、`orders`、`users` 等表名与既有字段不变，并新增 `orders.duration`、`orders.total_count`、`orders.trade_no`（唯一索引）；可直接接管 PHP 版数据（先备份）。
 
 ---
 
 ## 🔒 安全建议
 
-1. 生产环境务必设置强随机 `JWT_SECRET` 与数据库密码，并立即使用 `cmd/install` 或后台修改默认管理员（`admin/admin123`，首次启动仅用于初始化）密码。
+1. 生产环境务必设置强随机 `JWT_SECRET` 与数据库密码；服务不会使用内置弱默认值。请使用 `cmd/install` 创建管理员（或首次启动时显式设置 `SEED_ADMIN_PASSWORD`），系统不会生成固定的默认管理员密码。
 2. 通过 HTTPS 反向代理对外服务，限制 `/api/admin/**` 来源。
 3. 定期执行 `POST /api/backup/create` 并异地保存。
 4. `keys/` 目录包含 AES/ECDSA 主密钥，请纳入密钥管理与备份策略。

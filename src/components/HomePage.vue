@@ -484,12 +484,6 @@ const scrollToFeatures = () => {
 </script>
 
 <style scoped>
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-}
-
 .home-page {
   min-height: 100vh;
   background: #ffffff;
@@ -829,7 +823,7 @@ const scrollToFeatures = () => {
 .visual-container {
   position: relative;
   width: 100%;
-  height: 400px;
+  height: clamp(280px, 38vw, 400px);
   background: #f9fafb;
   border-radius: 8px;
   border: 1px solid #e5e7eb;
@@ -1367,6 +1361,10 @@ const scrollToFeatures = () => {
   .hero-visual {
     order: -1;
   }
+
+  .card-3 {
+    display: none;
+  }
   
   .hero-actions {
     justify-content: center;
@@ -1431,11 +1429,11 @@ const scrollToFeatures = () => {
     .nav-container {
       padding: 0 1rem;
     }
-  
+
     .nav-links {
       display: none;
     }
-  
+
     .hero-section {
       padding: 4rem 0;
     }
@@ -1445,12 +1443,17 @@ const scrollToFeatures = () => {
   }
 
   .hero-visual {
-    height: 300px;
+    height: auto;
   }
-  
+
   .card {
     width: 200px;
     padding: 1rem;
+  }
+
+  .card-2 {
+    top: auto;
+    bottom: 4%;
   }
 }
 

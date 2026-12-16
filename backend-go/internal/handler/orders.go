@@ -13,21 +13,26 @@ func (h *Handler) CreateOrder(c *gin.Context) {
 		Fail(c, 400, "请求参数错误")
 		return
 	}
-	if req.UserID == 0 {
-		req.UserID = h.currentUserID(c)
-	}
-	if req.Username == "" {
+	role, _ := c.Get("role")
+	isAdmin := role == "admin" || role == "super_admin"
+	if !isAdmin {
+		// Never trust identity fields supplied by a public caller. Guests get
+		// userID 0 and a neutral name; authenticated users get their own.
+		req.UserID = uint(h.currentUserID(c))
+		req.Username = "guest"
 		if v, ok := c.Get("username"); ok {
-			req.Username, _ = v.(string)
+			if s, ok := v.(string); ok && s != "" {
+				req.Username = s
+			}
 		}
 	}
-	order, err := service.NewOrderService(h.Core).CreateOrder(req)
+	order, err := service.NewOrderService(h.Core).CreateOrderAs(req, isAdmin)
 	if err != nil {
 		HandleError(c, err)
 		return
 	}
 	paymentURL := ""
-	if order.Status == "pending" && service.NewPaymentService(h.Core).IsEnabled() {
+	if order.Status == "pending" && order.PaymentMethod != "balance" && service.NewPaymentService(h.Core).IsEnabled() {
 		u, err := service.NewPaymentService(h.Core).CreatePaymentURL(order, req.PaymentMethod)
 		if err != nil {
 			// Payment is enabled but the gateway is not usable. Do not tell the
