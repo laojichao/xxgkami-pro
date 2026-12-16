@@ -3,7 +3,7 @@ Page({
   data: { settings: {}, loading: true },
   onShow() {
     request('/settings/all').then(res => {
-      this.setData({ settings: res.data || {}, loading: false })
+      this.setData({ settings: (res && res.data) ? res.data : {}, loading: false })
     }).catch(() => this.setData({ loading: false }))
   },
   goVerify() { wx.switchTab({ url: '/pages/verify/verify' }) },

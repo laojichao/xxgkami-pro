@@ -31,9 +31,28 @@ func VerifyPassword(plain, stored string) bool {
 	if strings.HasPrefix(stored, "$2a$") || strings.HasPrefix(stored, "$2y$") || strings.HasPrefix(stored, "$2b$") {
 		return bcrypt.CompareHashAndPassword([]byte(stored), []byte(plain)) == nil
 	}
+	// Legacy hashes from the PHP/Java systems must be verified as hashes, not
+	// accepted verbatim (otherwise the hash itself becomes a password).
+	if isHexHash(stored, 32) {
+		return subtle.ConstantTimeCompare([]byte(MD5Hex(plain)), []byte(strings.ToLower(stored))) == 1
+	}
+	if isHexHash(stored, 40) {
+		return subtle.ConstantTimeCompare([]byte(SHA1Hex(plain)), []byte(strings.ToLower(stored))) == 1
+	}
+	if isHexHash(stored, 64) {
+		return subtle.ConstantTimeCompare([]byte(SHA256Hex(plain)), []byte(strings.ToLower(stored))) == 1
+	}
 	// Legacy plaintext comparison in constant time. This path exists only for
 	// data migrated from the PHP system; new passwords are always bcrypt.
 	return subtle.ConstantTimeCompare([]byte(stored), []byte(plain)) == 1
+}
+
+func isHexHash(value string, length int) bool {
+	if len(value) != length {
+		return false
+	}
+	_, err := hex.DecodeString(value)
+	return err == nil
 }
 
 func SHA1Hex(s string) string {

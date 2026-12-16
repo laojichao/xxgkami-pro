@@ -49,10 +49,19 @@ spec:
       labels:
         app: xxgkami
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
       containers:
         - name: xxgkami
           image: ghcr.io/xiaoxiaoguai-yyds/xxgkami-go:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 8080
           envFrom:
@@ -84,6 +93,10 @@ spec:
               mountPath: /app/uploads
             - name: keys
               mountPath: /app/keys
+            - name: backups
+              mountPath: /app/backups
+            - name: logs
+              mountPath: /app/logs
       volumes:
         - name: uploads
           persistentVolumeClaim:
@@ -91,6 +104,12 @@ spec:
         - name: keys
           persistentVolumeClaim:
             claimName: xxgkami-keys
+        - name: backups
+          persistentVolumeClaim:
+            claimName: xxgkami-backups
+        - name: logs
+          persistentVolumeClaim:
+            claimName: xxgkami-logs
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -115,6 +134,28 @@ spec:
       storage: 1Gi
 ---
 apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: xxgkami-backups
+  namespace: xxgkami
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: xxgkami-logs
+  namespace: xxgkami
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
 kind: Service
 metadata:
   name: xxgkami
@@ -134,8 +175,13 @@ metadata:
   namespace: xxgkami
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
 spec:
   ingressClassName: nginx
+  tls:
+    - hosts:
+        - kami.example.com
+      secretName: xxgkami-tls
   rules:
     - host: kami.example.com
       http:

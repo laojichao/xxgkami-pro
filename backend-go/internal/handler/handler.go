@@ -268,7 +268,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 		api.GET("/backup/create", middleware.RequireRole(h.Core, "admin", "super_admin"), h.CreateBackup)
 
 		// ---- online users ----
-		online := api.Group("/online")
+		online := api.Group("/online", middleware.RateLimit(120, time.Minute))
 		{
 			online.POST("/login", h.OnlineLogin)
 			online.POST("/logout", h.OnlineLogout)

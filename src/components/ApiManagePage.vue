@@ -781,6 +781,11 @@ import { highlightUseCardExample } from '../utils/useCardCodeHighlight.js'
 import { API_USE_CARD_INTRO, API_USE_CARD_EXAMPLES } from '../data/apiUseCardCodeExamples.js'
 import 'highlight.js/styles/github-dark.css'
 
+const safeJsonParse = (value) => {
+  if (!value) return null
+  try { return JSON.parse(value) } catch (e) { console.warn('Invalid JSON config', e); return null }
+}
+
 const props = defineProps({
   // apiKeys: Array, // No longer props, fetched internally
   // allUsers: Array
@@ -1095,7 +1100,7 @@ const fetchApiKeys = async () => {
         lastUsed: null, // Not implemented yet
         requestCount: 0, // Not implemented yet
         cardCodes: cardCodes, 
-        webhookConfig: key.webhook_config ? JSON.parse(key.webhook_config) : null,
+        webhookConfig: safeJsonParse(key.webhook_config),
         assignedUsers: key.assignedUsers || [],
         enableCardEncryption: key.enable_card_encryption || false,
         requireMachineCode: key.require_machine_code || false,

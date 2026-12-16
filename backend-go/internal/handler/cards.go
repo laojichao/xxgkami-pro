@@ -214,7 +214,10 @@ func (h *Handler) AdminUpdateCardStatus(c *gin.Context) {
 	var req struct {
 		Status int `json:"status"`
 	}
-	_ = c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, 400, "请求参数错误")
+		return
+	}
 	msg, err := service.NewCardService(h.Core).UpdateAdminStatus(paramUint(c, "id"), req.Status)
 	if err != nil {
 		HandleError(c, err)

@@ -413,32 +413,36 @@ const loadServerStatus = async () => {
       monitorApi.getApiStatus()
     ])
 
+    const sys = systemData.data || systemData
+    const db = databaseData.data || databaseData
+    const api = apiData.data || apiData
+
     // 更新系统状态
     systemStatus.value = {
-      status: systemData.status || 'offline',
-      cpu: systemData.cpuUsage || 0,
-      memory: systemData.memoryUsage || 0,
-      disk: systemData.diskUsage || 0,
+      status: sys.status || 'offline',
+      cpu: sys.cpuUsage || 0,
+      memory: sys.memoryUsage || 0,
+      disk: sys.diskUsage || 0,
       loading: false
     }
 
     // 更新数据库状态
     databaseStatus.value = {
-      status: databaseData.status || 'offline',
-      connections: databaseData.activeConnections || 0,
-      qps: databaseData.qps || 0,
-      responseTime: databaseData.responseTime || 0,
-      size: databaseData.databaseSize || 'N/A',
+      status: db.status || 'offline',
+      connections: db.activeConnections || 0,
+      qps: db.qps || 0,
+      responseTime: db.responseTime || 0,
+      size: db.databaseSize || 'N/A',
       loading: false
     }
 
     // 更新API状态
     apiStatus.value = {
-      status: apiData.status || 'offline',
-      totalRequests: apiData.requestCount || 0,
-      successRate: apiData.successRate || 0,
-      avgResponseTime: apiData.avgResponseTime || 0,
-      errorCount: apiData.errorCount || 0,
+      status: api.status || 'offline',
+      totalRequests: api.requestCount || 0,
+      successRate: api.successRate || 0,
+      avgResponseTime: api.avgResponseTime || 0,
+      errorCount: api.errorCount || 0,
       loading: false
     }
 

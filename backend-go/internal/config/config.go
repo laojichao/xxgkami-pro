@@ -17,6 +17,7 @@ type Config struct {
 	DBDriver           string // mysql | sqlite
 	DBDSN              string
 	JWTSecret          string
+	LegacyCardSalt     string
 	JWTIssuer          string
 	AccessTTLMin       int
 	RefreshTTLMin      int
@@ -97,6 +98,7 @@ func Load() *Config {
 		DBDriver:           env("DB_DRIVER", "mysql"),
 		DBDSN:              env("DB_DSN", ""),
 		JWTSecret:          env("JWT_SECRET", ""),
+		LegacyCardSalt:     env("LEGACY_CARD_SALT", "xiaoxiaoguai_card_system_2024"),
 		JWTIssuer:          env("JWT_ISSUER", "xxgkami"),
 		AccessTTLMin:       envInt("ACCESS_TTL_MIN", 60),
 		RefreshTTLMin:      envInt("REFRESH_TTL_MIN", 7*24*60),
@@ -105,7 +107,7 @@ func Load() *Config {
 		LogDir:             env("LOG_DIR", "logs"),
 		KeyDir:             env("KEY_DIR", "keys"),
 		SiteURL:            env("SITE_URL", "http://localhost:5173"),
-		CORSOrigins:        strings.Split(env("CORS_ORIGINS", "*"), ","),
+		CORSOrigins:        strings.Split(env("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173"), ","),
 		RedisAddr:          env("REDIS_ADDR", ""),
 		RedisPassword:      env("REDIS_PASSWORD", ""),
 		RedisDB:            envInt("REDIS_DB", 0),
@@ -115,8 +117,8 @@ func Load() *Config {
 		SeedAdminUsername:  env("SEED_ADMIN_USERNAME", "admin"),
 		GinMode:            env("GIN_MODE", "release"),
 		TrustedProxies:     splitCSV(env("TRUSTED_PROXIES", "")),
-		ReadTimeoutSec:     envInt("HTTP_READ_TIMEOUT_SEC", 15),
-		WriteTimeoutSec:    envInt("HTTP_WRITE_TIMEOUT_SEC", 30),
+		ReadTimeoutSec:     envInt("HTTP_READ_TIMEOUT_SEC", 60),
+		WriteTimeoutSec:    envInt("HTTP_WRITE_TIMEOUT_SEC", 120),
 		IdleTimeoutSec:     envInt("HTTP_IDLE_TIMEOUT_SEC", 60),
 		MaxHeaderBytes:     envInt("HTTP_MAX_HEADER_BYTES", 1<<20),
 		MaxBodyBytes:       envInt64("HTTP_MAX_BODY_BYTES", 2<<20),

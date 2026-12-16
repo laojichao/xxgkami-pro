@@ -69,7 +69,10 @@ func (h *Handler) AdminUpdateUserStatus(c *gin.Context) {
 	var req struct {
 		Status int `json:"status"`
 	}
-	_ = c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		Fail(c, 400, "请求参数错误")
+		return
+	}
 	if err := service.NewUserService(h.Core).UpdateStatus(paramUint(c, "id"), req.Status); err != nil {
 		HandleError(c, err)
 		return

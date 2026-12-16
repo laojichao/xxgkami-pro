@@ -27,7 +27,7 @@ func (h *Handler) registerAdvancedRoutes(api *gin.RouterGroup) {
 	secure.GET("/ai/analyze", h.AIAnalyze)
 	// wechat
 	api.GET("/wechat/config", h.WeChatConfig)
-	api.GET("/wechat/js-config", h.WeChatJSConfig)
+	api.GET("/wechat/js-config", middleware.RateLimit(60, time.Minute), h.WeChatJSConfig)
 	api.POST("/wechat/login", middleware.RateLimit(30, time.Minute), h.WeChatLogin)
 	api.POST("/wechat/bind", middleware.RateLimit(30, time.Minute), h.WeChatBind)
 	// plugin system

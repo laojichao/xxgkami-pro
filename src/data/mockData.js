@@ -6,14 +6,14 @@ export const mockAdmins = [
   {
     id: 1,
     username: '123',
-    password: '123456', // 原始密码，实际应用中会加密
+    password: 'MOCK_PASSWORD_DO_NOT_USE', // mock only
     create_time: '2025-05-06 09:13:25',
     last_login: '2025-05-20 08:18:44'
   },
   {
     id: 2,
     username: 'admin',
-    password: 'admin123',
+    password: 'MOCK_PASSWORD_DO_NOT_USE',
     create_time: '2025-01-01 10:00:00',
     last_login: '2025-01-15 14:30:00'
   }
@@ -25,7 +25,7 @@ export const mockUsers = [
     id: 1,
     username: 'testuser',
     email: 'test@example.com',
-    password: '123456', // 原始密码，实际应用中会加密
+    password: 'MOCK_PASSWORD_DO_NOT_USE', // mock only
     nickname: '测试用户',
     avatar: null,
     phone: '13800138000',
@@ -42,7 +42,7 @@ export const mockUsers = [
     id: 2,
     username: 'demo',
     email: 'demo@example.com',
-    password: '123456',
+    password: 'MOCK_PASSWORD_DO_NOT_USE',
     nickname: '演示用户',
     avatar: null,
     phone: '13900139000',
@@ -59,7 +59,7 @@ export const mockUsers = [
     id: 3,
     username: 'user001',
     email: 'user001@example.com',
-    password: '123456',
+    password: 'MOCK_PASSWORD_DO_NOT_USE',
     nickname: '普通用户001',
     avatar: null,
     phone: '13700137000',
@@ -543,8 +543,8 @@ export const mockGetKeys = () => {
     setTimeout(() => {
       resolve({
         success: true,
-        data: mockCards,
-        total: mockCards.length
+        data: mockKeysData,
+        total: mockKeysData.length
       })
     }, 300)
   })
@@ -578,9 +578,9 @@ export const mockCreateKeys = (keyData) => {
 export const mockDeleteKey = (keyId) => {
   return new Promise((resolve) => {
     setTimeout(() => {
-      const index = mockCards.findIndex(key => key.id === keyId)
+      const index = mockKeysData.findIndex(key => key.id === keyId)
       if (index !== -1) {
-        mockCards.splice(index, 1)
+        mockKeysData.splice(index, 1)
         resolve({
           success: true,
           message: '卡密删除成功'
@@ -600,7 +600,7 @@ export const mockApiKeys = [
   {
     id: 3,
     key_name: '123',
-    api_key: '8WAD3TN9YCUZivmDAdicvYs5Q7Hj0zcB',
+    api_key: 'MOCK_API_KEY_DO_NOT_USE_1',
     status: 1,
     create_time: '2025-05-13 15:44:55',
     last_use_time: '2025-05-13 17:42:27',
@@ -610,7 +610,7 @@ export const mockApiKeys = [
   {
     id: 4,
     key_name: '456',
-    api_key: '1jTQXXpBBRMgdPjv63QpU29k4tUwCY78',
+    api_key: 'MOCK_API_KEY_DO_NOT_USE_2',
     status: 1,
     create_time: '2025-05-13 16:56:51',
     last_use_time: null,
@@ -628,7 +628,7 @@ export const mockSettings = {
   contact_wechat_qr: 'assets/images/wechat-qr.jpg',
   contact_email: 'support@example.com',
   api_enabled: '1',
-  api_key: 'c3d01e574865a180a20f71c4a0e41c07'
+  api_key: 'MOCK_API_KEY_DO_NOT_USE'
 }
 
 // 轮播图数据 (基于 slides 表)

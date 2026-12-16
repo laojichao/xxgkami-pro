@@ -26,7 +26,7 @@ func main() {
 	driver := flag.String("driver", envOr("DB_DRIVER", "mysql"), "database driver: mysql or sqlite")
 	dsn := flag.String("dsn", envOr("DB_DSN", ""), "database DSN (required for mysql; defaults to data/kami.db for sqlite)")
 	adminUser := flag.String("admin", "admin", "administrator username")
-	adminPass := flag.String("password", "", "administrator password (generated when empty)")
+	adminPass := flag.String("password", envOr("ADMIN_PASSWORD", ""), "administrator password (generated when empty; prefer ADMIN_PASSWORD env)")
 	adminEmail := flag.String("email", "admin@example.com", "administrator email")
 	envFile := flag.String("env", ".env", "path of the .env file to write")
 	flag.Parse()
@@ -88,7 +88,12 @@ func main() {
 	fmt.Println("------------------------------")
 	fmt.Printf(" administrator : %s\n", *adminUser)
 	if generated {
-		fmt.Printf(" password      : %s\n", password)
+		pwFile := *envFile + ".admin-password"
+		if err := os.WriteFile(pwFile, []byte(password+"\n"), 0o600); err != nil {
+			log.Printf("warning: could not write generated password file %s: %v", pwFile, err)
+		} else {
+			fmt.Printf(" password      : written to %s (mode 0600)\n", pwFile)
+		}
 	}
 	fmt.Printf(" database      : %s\n", *driver)
 	fmt.Printf(" env file      : %s\n", *envFile)

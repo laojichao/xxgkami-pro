@@ -320,7 +320,10 @@ const exportAnalytics = () => {
   const url = `${import.meta.env.VITE_API_BASE_URL || '/api'}/analytics/export?days=${days.value}`
   const token = localStorage.getItem('token')
   fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-    .then(res => res.blob())
+    .then(res => {
+      if (!res.ok) throw new Error(`导出失败 (${res.status})`)
+      return res.blob()
+    })
     .then(blob => {
       const a = document.createElement('a')
       a.href = URL.createObjectURL(blob)
@@ -383,6 +386,13 @@ const loadPlugins = async () => {
 }
 
 const createPlugin = async () => {
+  try {
+    const target = new URL(pluginForm.entryUrl)
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('unsupported scheme')
+  } catch (e) {
+    ElMessage.error('插件入口地址必须是有效的 http/https URL')
+    return
+  }
   const res = await advancedApi.pluginCreate(pluginForm)
   if (res.success) {
     ElMessage.success('插件安装成功')

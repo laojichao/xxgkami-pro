@@ -195,6 +195,13 @@ func (s *CardService) notifyCardsCreated(cards []model.Card, req model.CreateCar
 // and the legacy PHP-compatible API.
 // UseLegacyCard keeps the old PHP /api/verify.php device-binding semantics
 // while delegating ownership, machine-code and quota checks to UseCard.
+func (s *CardService) legacyCardSalt() string {
+	if s != nil && s.Core != nil && s.Core.Cfg.LegacyCardSalt != "" {
+		return s.Core.Cfg.LegacyCardSalt
+	}
+	return LegacyCardSalt
+}
+
 func (s *CardService) UseLegacyCard(cardKey, deviceID, ip, apiKeySecret, machineCode, verifyMethod string) (*model.Card, error) {
 	cardKey = strings.TrimSpace(cardKey)
 	deviceID = strings.TrimSpace(deviceID)
@@ -232,7 +239,7 @@ func (s *CardService) UseLegacyCard(cardKey, deviceID, ip, apiKeySecret, machine
 		err := s.Core.DB.Where("card_key = ?", cardKey).First(&card).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// Old standard cards may only have the salted SHA1 lookup hash.
-			if err := s.Core.DB.Where("encrypted_key = ?", util.SHA1Hex(cardKey+LegacyCardSalt)).First(&card).Error; err != nil {
+			if err := s.Core.DB.Where("encrypted_key = ?", util.SHA1Hex(cardKey+s.legacyCardSalt())).First(&card).Error; err != nil {
 				return nil, NewAppErrorKind(400, ErrKindNotFound, "无效的卡密")
 			}
 			resolvedKey = card.CardKey
@@ -417,8 +424,12 @@ func (s *CardService) useTimeCard(card *model.Card, deviceID, ip, machineCode st
 	}
 	newExpire := now.AddDate(0, 0, card.Duration)
 	updates := map[string]any{"status": 1, "use_time": now, "expire_time": newExpire, "device_id": deviceID, "ip_address": ip, "machine_code": machineCode}
-	if err := s.Core.DB.Model(card).Updates(updates).Error; err != nil {
-		return nil, err
+	res := s.Core.DB.Model(&model.Card{}).Where("id = ? AND status = 0", card.ID).Updates(updates)
+	if res.Error != nil {
+		return nil, res.Error
+	}
+	if res.RowsAffected != 1 {
+		return nil, NewAppError(409, "卡密状态已变化，请重试")
 	}
 	card.Status, card.UseTime, card.ExpireTime, card.DeviceID, card.IPAddress, card.MachineCode = 1, &now, &newExpire, deviceID, ip, machineCode
 	s.activateAdvancedExpire(card, newExpire)
@@ -746,13 +757,28 @@ func (s *CardService) useAdvancedCard(cardKey, deviceID, ip, apiKeySecret, machi
 	newExpire := now.AddDate(0, 0, card.Duration)
 	status.ExpireTime = &newExpire
 	status.LastUseTime = &now
-	if err := s.Core.DB.Model(&status).Updates(map[string]any{"expire_time": newExpire, "last_use_time": now}).Error; err != nil {
-		return nil, err
-	}
-	if err := s.Core.DB.Model(&card).Updates(map[string]any{
-		"status": 1, "use_time": now, "expire_time": newExpire, "device_id": deviceID, "ip_address": ip, "machine_code": machineCode,
-	}).Error; err != nil {
-		return nil, err
+	txErr := s.Core.DB.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.CardStatus{}).Where("card_hash = ? AND is_valid = 1", card.EncryptedKey).
+			Updates(map[string]any{"expire_time": newExpire, "last_use_time": now})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return NewAppError(409, "卡密状态已变化，请重试")
+		}
+		res = tx.Model(&model.Card{}).Where("id = ? AND status = 0", card.ID).Updates(map[string]any{
+			"status": 1, "use_time": now, "expire_time": newExpire, "device_id": deviceID, "ip_address": ip, "machine_code": machineCode,
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return NewAppError(409, "卡密状态已变化，请重试")
+		}
+		return nil
+	})
+	if txErr != nil {
+		return nil, txErr
 	}
 	card.Status, card.UseTime, card.ExpireTime, card.DeviceID, card.IPAddress, card.MachineCode = 1, &now, &newExpire, deviceID, ip, machineCode
 	s.notifyCardConsumed(&card, apiKey, ip)

@@ -45,10 +45,12 @@ func (s *WeChatService) Config() map[string]any {
 
 func (s *WeChatService) accessToken() (string, error) {
 	wechatCacheMu.Lock()
-	defer wechatCacheMu.Unlock()
 	if t, ok := wechatCache["access_token"]; ok && time.Now().Before(t.ExpiresAt) {
+		wechatCacheMu.Unlock()
 		return t.Token, nil
 	}
+	wechatCacheMu.Unlock()
+
 	settings := &SettingsService{Core: s.Core}
 	appID := settings.Get("wechat_appid", "")
 	secret := settings.Get("wechat_secret", "")
@@ -70,7 +72,9 @@ func (s *WeChatService) accessToken() (string, error) {
 	if err := json.Unmarshal(body, &parsed); err != nil || parsed.AccessToken == "" {
 		return "", fmt.Errorf("获取微信 access_token 失败: %s", parsed.ErrMsg)
 	}
+	wechatCacheMu.Lock()
 	wechatCache["access_token"] = wechatToken{Token: parsed.AccessToken, ExpiresAt: time.Now().Add(time.Duration(parsed.ExpiresIn-300) * time.Second)}
+	wechatCacheMu.Unlock()
 	return parsed.AccessToken, nil
 }
 

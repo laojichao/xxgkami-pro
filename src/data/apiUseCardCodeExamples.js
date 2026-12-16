@@ -24,11 +24,11 @@ curl -X POST "${'BASE_URL'}/v1/use_card" \\
   -d '{"api_key":"YOUR_API_KEY","card_key":"YOUR_CARD_KEY","machine_code":"YOUR_MACHINE_CODE"}'`
   },
   {
-    id: 'curl-post-form',
-    label: 'cURL (POST 表单)',
+    id: 'curl-post-json',
+    label: 'cURL (POST JSON)',
     code: `curl -X POST "${'BASE_URL'}/v1/use_card" \\
-  -H "Content-Type: application/x-www-form-urlencoded" \\
-  --data "api_key=YOUR_API_KEY&card_key=YOUR_CARD_KEY&machine_code=YOUR_MACHINE_CODE"`
+  -H "Content-Type: application/json" \\
+  -d '{"api_key":"YOUR_API_KEY","card_key":"YOUR_CARD_KEY","machine_code":"YOUR_MACHINE_CODE"}'`
   },
   {
     id: 'wget',

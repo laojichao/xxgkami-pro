@@ -293,5 +293,8 @@ func (s *UserService) DeleteUser(id uint) error {
 }
 
 func (s *UserService) UpdateStatus(id uint, status int) error {
+	if status != 0 && status != 1 {
+		return NewAppError(400, "用户状态不正确")
+	}
 	return s.Core.DB.Model(&model.User{}).Where("id = ?", id).Update("status", status).Error
 }

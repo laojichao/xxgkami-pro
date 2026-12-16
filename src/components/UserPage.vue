@@ -779,7 +779,7 @@
 </template>
 
 <script>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { mockCardPrices, mockPurchaseHistory, mockPurchaseCard } from '../data/mockData.js'
 import { userProfileApi, cardApi, pricingApi, orderApi, statsApi, paymentApi, settingsApi, walletApi } from '../services/api.js'
@@ -798,6 +798,7 @@ export default {
   },
   emits: ['logout'],
   setup(props, { emit }) {
+    let orderPollTimer = null
     // 响应式数据
     const activeMenu = ref('dashboard')
     const drawerVisible = ref(false)
@@ -1180,7 +1181,7 @@ export default {
 
     const fetchOrders = async () => {
         try {
-            const userId = userInfo.id || 1; // Fallback
+            const userId = userInfo.id || 0; // Backend derives the user from the token when omitted
             const timestamp = new Date().getTime(); // Add timestamp to prevent caching
             
             // 并行获取订单和卡密状态
@@ -1289,11 +1290,13 @@ export default {
       
       const maxAttempts = 20; // 最多轮询20次
       let attempts = 0;
+      if (orderPollTimer) clearInterval(orderPollTimer);
       
-      const poll = setInterval(async () => {
+      orderPollTimer = setInterval(async () => {
         attempts++;
         if (attempts > maxAttempts) {
-          clearInterval(poll);
+          clearInterval(orderPollTimer);
+          orderPollTimer = null;
           return;
         }
         
@@ -1302,7 +1305,8 @@ export default {
         // 检查订单是否已完成
         const order = purchaseHistory.value.find(o => o.orderNo === orderId);
         if (order && order.status === 'completed') {
-          clearInterval(poll);
+          clearInterval(orderPollTimer);
+          orderPollTimer = null;
           ElMessageBox.alert(
             `订单号：${order.orderNo}\n购买成功！\n\n您可以在“我的卡密”中查看和使用卡密。`,
             '支付成功',
@@ -1317,6 +1321,13 @@ export default {
         }
       }, 3000); // 每3秒轮询一次
     }
+
+    onUnmounted(() => {
+      if (orderPollTimer) {
+        clearInterval(orderPollTimer)
+        orderPollTimer = null
+      }
+    })
 
     onMounted(async () => {
         await fetchOAuthSettings();
@@ -1552,8 +1563,6 @@ export default {
         }
 
         const createOrderData = {
-          userId: userInfo.id || 1, // Fallback for dev
-          username: userInfo.username,
           cardType: cardType,
           cardSpec: option.description,
           pricingId: option.id,

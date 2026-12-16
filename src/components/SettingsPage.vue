@@ -656,11 +656,32 @@ const resetSettings = () => {
       systemDescription: '专业的卡密管理系统',
       defaultLanguage: 'zh-CN',
       timezone: 'Asia/Shanghai',
+      site_url: '',
       autoBackup: true,
       backupFrequency: 'daily',
       backupRetention: 7,
-      dataCompression: true
+      dataCompression: true,
+      payment_enabled: 'true',
+      epay_api_url: 'https://pay.myzfw.com/',
+      epay_pid: '',
+      epay_key: '',
+      epay_notify_url: '',
+      epay_return_url: '',
+      balance_enabled: 'false',
+      balance_pay_enabled: 'false',
+      balance_recharge_enabled: 'false',
+      balance_admin_adjust_limit_cents: 10000000,
+      balance_max_cents: 0,
+      qqLogin: false,
+      authenticatorLogin: false,
+      aggregatedLogin: false,
+      oauth_url: 'https://baoxian18.com',
+      oauth_appid: '',
+      oauth_appkey: '',
+      oauth_callback_domain: '',
+      oauth_login_types: ''
     })
+    Object.keys(oauthTypes).forEach(k => oauthTypes[k] = false)
     showToast('设置已重置', 'info')
   }
 }

@@ -282,7 +282,7 @@
         
         <div class="page-size-selector">
           <label>每页显示：</label>
-          <select v-model="pagination.pageSize" @change="handleSizeChange" class="filter-select">
+          <select v-model.number="pagination.pageSize" @change="handleSizeChange" class="filter-select">
             <option value="10">10</option>
             <option value="20">20</option>
             <option value="50">50</option>

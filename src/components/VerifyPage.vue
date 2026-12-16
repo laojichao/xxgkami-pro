@@ -41,6 +41,15 @@ import { reactive, ref } from 'vue'
 import { cardApi } from '../services/api.js'
 
 defineEmits(['back-home'])
+const getDeviceId = () => {
+  const key = 'xxgkami_device_id'
+  let id = localStorage.getItem(key)
+  if (!id) {
+    id = (crypto.randomUUID ? crypto.randomUUID() : `web-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+    localStorage.setItem(key, id)
+  }
+  return id
+}
 const form = reactive({ cardKey: '', deviceId: '', machineCode: '' })
 const loading = ref(false)
 const result = ref(null)
@@ -55,7 +64,7 @@ const submit = async () => {
   try {
     const res = await cardApi.useCard(
       form.cardKey.trim(),
-      form.deviceId.trim() || `web-${Date.now()}`,
+      form.deviceId.trim() || getDeviceId(),
       '',
       form.machineCode.trim()
     )

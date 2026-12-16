@@ -9,8 +9,11 @@ Page({
   load() {
     if (!this.data.userId) { wx.showToast({ title: '请输入用户ID', icon: 'none' }); return }
     this.setData({ loading: true })
-    request('/orders?userId=' + this.data.userId).then(res => {
+    request('/orders').then(res => {
       this.setData({ orders: Array.isArray(res) ? res : (res.data || []), loading: false })
-    }).catch(() => this.setData({ loading: false }))
+    }).catch(err => {
+      this.setData({ loading: false })
+      wx.showToast({ title: (err && err.message) || '加载订单失败', icon: 'none' })
+    })
   }
 })

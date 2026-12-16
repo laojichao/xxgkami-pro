@@ -686,6 +686,11 @@ const keysForExport = computed(() => {
   return keys
 })
 
+const sanitizeSpreadsheetValue = (value) => {
+  const text = value == null ? '' : String(value)
+  return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
+}
+
 const previewData = computed(() => {
   const src = keysForExport.value
   if (!src.length) return []
@@ -710,7 +715,7 @@ const exportData = async () => {
     
     // 转换表头为中文
     const header = selectedColumns.value.map(key => getColumnLabel(key))
-    const body = dataToExport.map(row => selectedColumns.value.map(key => row[key]))
+    const body = dataToExport.map(row => selectedColumns.value.map(key => sanitizeSpreadsheetValue(row[key])))
     
     const ws = XLSX.utils.aoa_to_sheet([header, ...body])
     XLSX.utils.book_append_sheet(wb, ws, "卡密数据")
@@ -908,8 +913,8 @@ const editKey = (key) => {
     card_key: key.card_key,
     card_type: key.card_type,
     duration: key.duration,
-    total_count: key.total_count || 100,
-    remaining_count: key.remaining_count || key.total_count || 100,
+    total_count: key.total_count ?? 100,
+    remaining_count: key.remaining_count ?? key.total_count ?? 100,
     status: key.status,
     verify_method: key.verify_method || 'web',
     encryption_type: key.encryption_type || 'advanced',

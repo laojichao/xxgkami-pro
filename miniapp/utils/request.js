@@ -6,7 +6,14 @@ const request = (path, options = {}) => {
       method: options.method || 'GET',
       data: options.data || {},
       header: Object.assign({ 'Content-Type': 'application/json' }, app.globalData.token ? { Authorization: 'Bearer ' + app.globalData.token } : {}),
-      success: (res) => resolve(res.data),
+      success: (res) => {
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          const message = (res.data && res.data.message) || `HTTP ${res.statusCode}`
+          reject(new Error(message))
+          return
+        }
+        resolve(res.data)
+      },
       fail: (err) => reject(err)
     })
   })
