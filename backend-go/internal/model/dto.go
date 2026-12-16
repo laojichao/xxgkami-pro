@@ -123,7 +123,7 @@ type AdminUserRequest struct {
 	Password string `json:"password"`
 	Nickname string `json:"nickname"`
 	Phone    string `json:"phone"`
-	Status   int    `json:"status"`
+	Status   *int   `json:"status"`
 	Role     string `json:"role"`
 }
 

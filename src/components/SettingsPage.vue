@@ -377,6 +377,7 @@
 
 <script setup>
 import { ref, reactive, onMounted, computed } from 'vue'
+import { ElMessageBox } from 'element-plus'
 import { settingsApi, maintenanceApi, authApi } from '../services/api.js'
 import { copyToClipboard as copyToClipboardUtil } from '../utils/clipboard.js'
 
@@ -468,8 +469,27 @@ const enableTotp = async () => {
 }
 
 const disableTotp = async () => {
-    if (!confirm('确定要禁用 Authenticator 吗？这将降低您的账户安全性。')) return;
-    const credential = window.prompt('请输入当前密码，或输入6位动态验证码以确认禁用：');
+    try {
+        await ElMessageBox.confirm('确定要禁用 Authenticator 吗？这将降低您的账户安全性。', '禁用 Authenticator', {
+            confirmButtonText: '确定禁用',
+            cancelButtonText: '取消',
+            type: 'warning'
+        })
+    } catch {
+        return
+    }
+    let credential = ''
+    try {
+        const { value } = await ElMessageBox.prompt('请输入当前密码，或输入6位动态验证码以确认禁用：', '安全验证', {
+            confirmButtonText: '确认',
+            cancelButtonText: '取消',
+            inputType: 'password',
+            inputPlaceholder: '当前密码或 6 位动态验证码'
+        })
+        credential = (value || '').trim()
+    } catch {
+        return
+    }
     if (!credential) return;
     const payload = /^\d{6}$/.test(credential) ? { code: credential } : { password: credential };
     totpLoading.value = true;

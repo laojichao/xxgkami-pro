@@ -27,6 +27,7 @@ type WeChatService struct {
 var (
 	wechatCacheMu sync.Mutex
 	wechatCache   = map[string]wechatToken{}
+	wechatHTTP    = &http.Client{Timeout: 10 * time.Second}
 )
 
 type wechatToken struct {
@@ -54,7 +55,7 @@ func (s *WeChatService) accessToken() (string, error) {
 	if appID == "" || secret == "" {
 		return "", fmt.Errorf("微信配置不完整")
 	}
-	resp, err := http.Get(fmt.Sprintf("https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=%s&secret=%s", appID, secret))
+	resp, err := wechatHTTP.Get(fmt.Sprintf("https://api.weixin.qq.com/cgi-bin/token?grant_type=client_credential&appid=%s&secret=%s", url.QueryEscape(appID), url.QueryEscape(secret)))
 	if err != nil {
 		return "", err
 	}
@@ -78,7 +79,13 @@ func (s *WeChatService) JSSDKConfig(pageURL string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ticketResp, err := http.Get("https://api.weixin.qq.com/cgi-bin/ticket/getticket?access_token=" + token + "&type=jsapi")
+	wechatCacheMu.Lock()
+	cachedTicket, hasTicket := wechatCache["jsapi_ticket"]
+	wechatCacheMu.Unlock()
+	if hasTicket && time.Now().Before(cachedTicket.ExpiresAt) {
+		return s.signJSSDK(cachedTicket.Token, pageURL), nil
+	}
+	ticketResp, err := wechatHTTP.Get("https://api.weixin.qq.com/cgi-bin/ticket/getticket?access_token=" + url.QueryEscape(token) + "&type=jsapi")
 	if err != nil {
 		return nil, err
 	}
@@ -91,12 +98,19 @@ func (s *WeChatService) JSSDKConfig(pageURL string) (map[string]any, error) {
 	if parsed.Ticket == "" {
 		return nil, fmt.Errorf("获取 jsapi_ticket 失败")
 	}
+	wechatCacheMu.Lock()
+	wechatCache["jsapi_ticket"] = wechatToken{Token: parsed.Ticket, ExpiresAt: time.Now().Add(7000 * time.Second)}
+	wechatCacheMu.Unlock()
+	return s.signJSSDK(parsed.Ticket, pageURL), nil
+}
+
+func (s *WeChatService) signJSSDK(ticket, pageURL string) map[string]any {
 	nonce := util.RandomAlnum(16)
 	timestamp := fmt.Sprintf("%d", time.Now().Unix())
-	raw := fmt.Sprintf("jsapi_ticket=%s&noncestr=%s&timestamp=%s&url=%s", parsed.Ticket, nonce, timestamp, pageURL)
+	raw := fmt.Sprintf("jsapi_ticket=%s&noncestr=%s&timestamp=%s&url=%s", ticket, nonce, timestamp, pageURL)
 	sum := sha1.Sum([]byte(raw))
 	return map[string]any{"appId": (&SettingsService{Core: s.Core}).Get("wechat_appid", ""),
-		"timestamp": timestamp, "nonceStr": nonce, "signature": hex.EncodeToString(sum[:])}, nil
+		"timestamp": timestamp, "nonceStr": nonce, "signature": hex.EncodeToString(sum[:])}
 }
 
 func (s *WeChatService) Login(code string) (map[string]any, error) {
@@ -109,8 +123,8 @@ func (s *WeChatService) Login(code string) (map[string]any, error) {
 	if appID == "" || secret == "" {
 		return nil, NewAppError(400, "微信登录未配置")
 	}
-	resp, err := http.Get(fmt.Sprintf("https://api.weixin.qq.com/sns/jscode2session?appid=%s&secret=%s&js_code=%s&grant_type=authorization_code",
-		appID, secret, url.QueryEscape(code)))
+	resp, err := wechatHTTP.Get(fmt.Sprintf("https://api.weixin.qq.com/sns/jscode2session?appid=%s&secret=%s&js_code=%s&grant_type=authorization_code",
+		url.QueryEscape(appID), url.QueryEscape(secret), url.QueryEscape(code)))
 	if err != nil {
 		return nil, err
 	}

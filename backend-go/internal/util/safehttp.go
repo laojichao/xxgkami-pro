@@ -39,13 +39,20 @@ func IsPublicIP(ip net.IP) bool {
 		ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() {
 		return false
 	}
-	// Carrier-grade NAT (100.64.0.0/10).
-	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
-		return false
-	}
-	// IPv4 broadcast.
-	if ip4 := ip.To4(); ip4 != nil && ip4[0] == 255 && ip4[1] == 255 && ip4[2] == 255 && ip4[3] == 255 {
-		return false
+	if ip4 := ip.To4(); ip4 != nil {
+		// Carrier-grade NAT (100.64.0.0/10).
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return false
+		}
+		// "This network" / reserved / benchmarking / documentation ranges.
+		if ip4[0] == 0 || ip4[0] >= 240 ||
+			(ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19)) ||
+			(ip4[0] == 192 && ip4[1] == 0 && ip4[2] == 0) ||
+			(ip4[0] == 192 && ip4[1] == 0 && ip4[2] == 2) ||
+			(ip4[0] == 198 && ip4[1] == 51 && ip4[2] == 100) ||
+			(ip4[0] == 203 && ip4[1] == 0 && ip4[2] == 113) {
+			return false
+		}
 	}
 	return ip.IsGlobalUnicast()
 }
@@ -137,7 +144,9 @@ func (d *safeDialer) DialContext(ctx context.Context, network, address string) (
 // re-validates every redirect target.
 func NewSafeHTTPClient(timeout time.Duration) *http.Client {
 	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
+		// Never route SSRF-checked requests through an environment proxy:
+		// the dialer's address checks would only see the proxy, not the target.
+		Proxy: nil,
 		DialContext: (&safeDialer{
 			dialer: &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second},
 		}).DialContext,

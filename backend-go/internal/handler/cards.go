@@ -167,7 +167,8 @@ func (h *Handler) UseCard(c *gin.Context) {
 		req.Normalize()
 	}
 	apiKey := firstNonEmpty(c.GetHeader("X-API-KEY"), req.APIKey)
-	ip := firstNonEmpty(req.IPAddress, c.ClientIP())
+	// Never trust a caller-supplied IP for card audit records.
+	ip := c.ClientIP()
 	cardKey, err := h.resolveCardKey(apiKey, req.CardKey)
 	if err != nil {
 		HandleError(c, err)
@@ -183,7 +184,16 @@ func (h *Handler) UseCard(c *gin.Context) {
 			service.NewApiKeyService(h.Core).UpdateUsage(key.ID)
 		}
 	}
-	c.JSON(200, gin.H{"success": true, "message": "卡密验证成功", "data": card})
+	// Return only fields the client needs; the stored card row also contains
+	// the encrypted key and previous device/IP identifiers.
+	data := gin.H{
+		"id": card.ID, "card_type": card.CardType, "duration": card.Duration,
+		"total_count": card.TotalCount, "remaining_count": card.RemainingCount,
+		"status": card.Status, "expire_time": card.ExpireTime,
+		"verify_method": card.VerifyMethod, "allow_reverify": card.AllowReverify,
+		"machine_code": card.MachineCode,
+	}
+	c.JSON(200, gin.H{"success": true, "message": "卡密验证成功", "data": data})
 }
 
 func (h *Handler) AdminUpdateCard(c *gin.Context) {

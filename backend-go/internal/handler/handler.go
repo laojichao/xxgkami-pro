@@ -95,7 +95,7 @@ func queryInt(c *gin.Context, name string, def int) int {
 // RegisterRoutes wires the complete HTTP surface (PHP-compatible endpoints,
 // Java-compatible endpoints and the new roadmap APIs).
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
-	r.Use(middleware.BodyLimit(h.Core.Cfg.MaxBodyBytes, h.Core.Cfg.UploadMaxBodyBytes), middleware.CORS(), middleware.I18n(h.Core), middleware.Metrics(h.Monitor), middleware.OptionalAuth(h.Core))
+	r.Use(middleware.BodyLimit(h.Core.Cfg.MaxBodyBytes, h.Core.Cfg.UploadMaxBodyBytes), middleware.CORS(h.Core.Cfg.CORSOrigins), middleware.I18n(h.Core), middleware.Metrics(h.Monitor), middleware.OptionalAuth(h.Core))
 
 	r.GET("/health", h.Health)
 	contextPath := h.Core.Cfg.ContextPath

@@ -864,7 +864,7 @@ func (s *CardService) notifyCardConsumed(card *model.Card, apiKey *model.ApiKey,
 	if err := s.Core.DB.Where("order_no = ?", card.OrderNo).First(&order).Error; err == nil {
 		var user model.User
 		if err := s.Core.DB.First(&user, order.UserID).Error; err == nil && user.Email != "" {
-			go s.Core.Mail.SendCardUsedNotification(user.Email, card.CardKey, time.Now().Format("2006-01-02 15:04:05"))
+			go s.Core.Mail.SendCardUsedNotification(string(user.Email), card.CardKey, time.Now().Format("2006-01-02 15:04:05"))
 		}
 	}
 }
@@ -955,6 +955,17 @@ func (s *CardService) AdminUpdateCard(id uint, body map[string]any) error {
 			updates["allow_self_unbind"] = b
 			card.AllowSelfUnbind = b
 		}
+	}
+	if v, ok := body["status"]; ok {
+		n, valid := toInt(v)
+		if !valid || n < 0 || n > 2 {
+			return NewAppError(400, "卡密状态不正确")
+		}
+		if card.Status == 4 && n != 4 {
+			return NewAppError(400, "该卡密已用于续期合并，无法修改状态")
+		}
+		updates["status"] = n
+		card.Status = n
 	}
 	// Recompute expiry when a time card's duration changed.
 	return s.Core.DB.Transaction(func(tx *gorm.DB) error {
@@ -1292,9 +1303,20 @@ func (s *CardService) PublicUnbindMachine(cardKey string, actorID uint, actorIP 
 	if !card.AllowSelfUnbind {
 		return NewAppError(400, "该卡密不支持自主解绑")
 	}
+	if actorID == 0 {
+		s.Core.Chain.Append(fmt.Sprintf("card.unbind.denied card=%d actor=anonymous ip=%s", card.ID, actorIP))
+		return NewAppError(403, "请先登录后再解绑")
+	}
 	if card.CreatorType == "user" && card.CreatorID != 0 && actorID != card.CreatorID {
 		s.Core.Chain.Append(fmt.Sprintf("card.unbind.denied card=%d actor=%d ip=%s", card.ID, actorID, actorIP))
 		return NewAppError(403, "无权解绑该卡密")
+	}
+	if card.OrderNo != "" {
+		var order model.Order
+		if err := s.Core.DB.Where("order_no = ?", card.OrderNo).First(&order).Error; err != nil || order.UserID != actorID {
+			s.Core.Chain.Append(fmt.Sprintf("card.unbind.denied card=%d actor=%d ip=%s", card.ID, actorID, actorIP))
+			return NewAppError(403, "无权解绑该卡密")
+		}
 	}
 	if card.MachineCode == "" {
 		return NewAppError(400, "该卡密未绑定设备，无法解绑")

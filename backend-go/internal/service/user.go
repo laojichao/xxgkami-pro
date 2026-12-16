@@ -33,7 +33,7 @@ func (s *UserService) GetProfile(userID uint) (*ProfileResponse, error) {
 	if err := s.Core.DB.First(&user, userID).Error; err != nil {
 		return nil, NewAppError(404, "用户不存在")
 	}
-	return &ProfileResponse{ID: user.ID, Username: user.Username, Nickname: user.Nickname, Email: user.Email,
+	return &ProfileResponse{ID: user.ID, Username: user.Username, Nickname: user.Nickname, Email: string(user.Email),
 		Phone: user.Phone, Avatar: user.Avatar, CreateTime: user.CreateTime, HasPassword: user.Password != ""}, nil
 }
 
@@ -42,7 +42,7 @@ func (s *UserService) UpdateProfile(userID uint, req model.UpdateProfileRequest)
 	if err := s.Core.DB.First(&user, userID).Error; err != nil {
 		return NewAppError(404, "用户不存在")
 	}
-	if req.Email != "" && req.Email != user.Email {
+	if req.Email != "" && req.Email != string(user.Email) {
 		var count int64
 		s.Core.DB.Model(&model.User{}).Where("email = ? AND id <> ?", req.Email, userID).Count(&count)
 		if count > 0 {
@@ -186,15 +186,18 @@ func (s *UserService) CreateUser(req model.AdminUserRequest) (*model.User, error
 			return nil, NewAppError(400, "邮箱已被注册")
 		}
 	}
-	if req.Password == "" {
-		req.Password = "123456"
+	if strings.TrimSpace(req.Password) == "" {
+		return nil, NewAppError(400, "密码不能为空")
+	}
+	if len(req.Password) < 6 {
+		return nil, NewAppError(400, "密码长度不能少于 6 位")
 	}
 	hash, err := util.HashPassword(req.Password)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now()
-	user := model.User{Username: req.Username, Email: req.Email, Password: hash, Nickname: req.Nickname,
+	user := model.User{Username: req.Username, Email: model.NullableString(req.Email), Password: hash, Nickname: req.Nickname,
 		Phone: req.Phone, Status: 1, EmailVerified: 1, RegisterIP: "admin", CreateTime: &now, UpdateTime: &now}
 	create := s.Core.DB
 	if user.Email == "" {
@@ -218,7 +221,7 @@ func (s *UserService) UpdateUser(id uint, req model.AdminUserRequest) error {
 			return NewAppError(400, "用户名已存在")
 		}
 	}
-	if req.Email != "" && req.Email != user.Email {
+	if req.Email != "" && req.Email != string(user.Email) {
 		var count int64
 		s.Core.DB.Model(&model.User{}).Where("email = ? AND id <> ?", req.Email, id).Count(&count)
 		if count > 0 {
@@ -226,6 +229,12 @@ func (s *UserService) UpdateUser(id uint, req model.AdminUserRequest) error {
 		}
 	}
 	updates := map[string]any{"update_time": time.Now()}
+	if req.Status != nil {
+		if *req.Status != 0 && *req.Status != 1 {
+			return NewAppError(400, "用户状态不正确")
+		}
+		updates["status"] = *req.Status
+	}
 	if req.Username != "" {
 		updates["username"] = req.Username
 	}

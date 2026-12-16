@@ -32,6 +32,7 @@ type Config struct {
 	RunMigrations      bool
 	Seed               bool
 	SeedAdminPassword  string
+	SeedAdminUsername  string
 	GinMode            string
 	TrustedProxies     []string
 	ReadTimeoutSec     int
@@ -111,6 +112,7 @@ func Load() *Config {
 		RunMigrations:      envBool("RUN_MIGRATIONS", true),
 		Seed:               envBool("SEED", false),
 		SeedAdminPassword:  env("SEED_ADMIN_PASSWORD", ""),
+		SeedAdminUsername:  env("SEED_ADMIN_USERNAME", "admin"),
 		GinMode:            env("GIN_MODE", "release"),
 		TrustedProxies:     splitCSV(env("TRUSTED_PROXIES", "")),
 		ReadTimeoutSec:     envInt("HTTP_READ_TIMEOUT_SEC", 15),

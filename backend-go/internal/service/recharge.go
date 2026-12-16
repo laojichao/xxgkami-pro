@@ -72,6 +72,16 @@ func (s *RechargeService) CreateRechargePaymentURL(userID uint, amountCents int6
 	}
 
 	settings := &SettingsService{Core: s.Core}
+	maxBalance, _ := strconv.ParseInt(settings.Get("balance_max_cents", "0"), 10, 64)
+	if maxBalance > 0 {
+		wallet, err := (&WalletService{Core: s.Core}).GetWallet(userID)
+		if err != nil {
+			return nil, "", err
+		}
+		if wallet.BalanceCents+amountCents > maxBalance {
+			return nil, "", NewAppError(400, "充值后将超出账户余额上限")
+		}
+	}
 	apiURL := strings.TrimRight(settings.Get("epay_api_url", ""), "/")
 	pid := settings.Get("epay_pid", "")
 	key := settings.Get("epay_key", "")
@@ -224,19 +234,22 @@ func (s *RechargeService) completeRechargeWithTradeNo(rechargeNo, tradeNo string
 					maxBalance = v
 				}
 			}
-			if maxBalance > 0 && wallet.BalanceCents+order.AmountCents > maxBalance {
-				return NewAppError(400, "超出用户余额上限")
+			q := tx.Model(&model.UserWallet{}).Where("user_id = ?", order.UserID)
+			if maxBalance > 0 {
+				q = q.Where("balance_cents + ? <= ?", order.AmountCents, maxBalance)
 			}
-			res = tx.Model(&model.UserWallet{}).Where("user_id = ?", order.UserID).
-				Updates(map[string]any{
-					"balance_cents": gorm.Expr("balance_cents + ?", order.AmountCents),
-					"version":       gorm.Expr("version + 1"),
-					"update_time":   now,
-				})
+			res = q.Updates(map[string]any{
+				"balance_cents": gorm.Expr("balance_cents + ?", order.AmountCents),
+				"version":       gorm.Expr("version + 1"),
+				"update_time":   now,
+			})
 			if res.Error != nil {
 				return res.Error
 			}
 			if res.RowsAffected != 1 {
+				if maxBalance > 0 {
+					return NewAppError(400, "超出用户余额上限")
+				}
 				return NewAppError(409, "钱包更新失败，请重试")
 			}
 			if err := tx.Where("user_id = ?", order.UserID).First(&wallet).Error; err != nil {
@@ -245,7 +258,7 @@ func (s *RechargeService) completeRechargeWithTradeNo(rechargeNo, tradeNo string
 			ledger = model.WalletTransaction{
 				UserID: order.UserID, Type: WalletTxRecharge, AmountCents: order.AmountCents,
 				BalanceAfterCents: wallet.BalanceCents, BizType: "recharge", BizNo: order.RechargeNo,
-				IdempotencyKey: "recharge:" + order.RechargeNo, TradeNo: tradeNo, Remark: "余额充值",
+				IdempotencyKey: "recharge:" + order.RechargeNo, TradeNo: model.NullableString(tradeNo), Remark: "余额充值",
 				OperatorType: "user", OperatorID: order.UserID, OperatorName: user.Username, CreateTime: now,
 			}
 			if err := tx.Create(&ledger).Error; err != nil {

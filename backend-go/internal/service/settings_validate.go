@@ -83,7 +83,13 @@ func ValidateSettings(values map[string]string) error {
 			}
 		case "url":
 			if value != "" {
-				u, err := url.Parse(value)
+				candidate := value
+				// These two settings accept a bare domain (the OAuth service
+				// normalizes a missing scheme to http:// at use time).
+				if (key == "site_url" || key == "oauth_callback_domain") && !strings.Contains(candidate, "://") {
+					candidate = "http://" + candidate
+				}
+				u, err := url.Parse(candidate)
 				if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 					return NewAppError(400, "设置项 URL 格式不正确: "+key)
 				}

@@ -14,13 +14,32 @@ import (
 	"xxgkami/backend/internal/util"
 )
 
-// CORS mirrors the Java WebConfig: allow any origin pattern with credentials.
-func CORS() gin.HandlerFunc {
+// CORS allows only configured origins. A wildcard allows non-credentialed
+// cross-origin reads; credentialed requests require an exact origin match.
+func CORS(origins []string) gin.HandlerFunc {
+	allowAll := false
+	allowed := make(map[string]struct{}, len(origins))
+	for _, o := range origins {
+		o = strings.TrimSpace(strings.TrimRight(o, "/"))
+		if o == "" {
+			continue
+		}
+		if o == "*" {
+			allowAll = true
+			continue
+		}
+		allowed[o] = struct{}{}
+	}
 	return func(c *gin.Context) {
-		origin := c.GetHeader("Origin")
+		origin := strings.TrimRight(c.GetHeader("Origin"), "/")
 		if origin != "" {
-			c.Header("Access-Control-Allow-Origin", origin)
-			c.Header("Access-Control-Allow-Credentials", "true")
+			c.Header("Vary", "Origin")
+			if _, ok := allowed[origin]; ok {
+				c.Header("Access-Control-Allow-Origin", origin)
+				c.Header("Access-Control-Allow-Credentials", "true")
+			} else if allowAll {
+				c.Header("Access-Control-Allow-Origin", "*")
+			}
 			c.Header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS,HEAD")
 			c.Header("Access-Control-Allow-Headers", "Authorization,Content-Type,X-API-KEY,X-Requested-With")
 			c.Header("Access-Control-Expose-Headers", "Content-Length,Content-Type")
@@ -96,7 +115,7 @@ func RequireSuperAdmin(core *service.Core) gin.HandlerFunc {
 			return
 		}
 		cm, ok := claims.(util.JWTClaims)
-		if !ok {
+		if !ok || util.ClaimString(cm, "type") != "access" {
 			unauthorized(c)
 			return
 		}

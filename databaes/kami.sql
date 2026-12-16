@@ -534,9 +534,7 @@ CREATE TABLE `users`  (
 ) ENGINE = InnoDB AUTO_INCREMENT = 6 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci COMMENT = '普通用户表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
--- Records of users
--- ----------------------------
-INSERT INTO `users` VALUES (1, 'testuser', 'test@example.com', '$2y$10$gxgRAiv63rkmLDQcg1WcdumpGSKoia1pt5hVYsK2cJSpcwzVRFnjq', '测试用户', NULL, NULL, 1, 0, '2026-01-29 20:52:25', '127.0.0.1', 4, '127.0.0.1', '2025-09-22 03:35:00', '2026-01-29 20:58:32', NULL, NULL, 1, NULL, 0);
+-- Records of users (no demo account is seeded)
 
 -- ----------------------------
 -- Table structure for verification_codes

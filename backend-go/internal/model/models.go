@@ -22,26 +22,26 @@ func (Admin) TableName() string { return "admins" }
 
 // User is an end customer account.
 type User struct {
-	ID            uint       `gorm:"primaryKey;autoIncrement" json:"id"`
-	Username      string     `gorm:"column:username;size:50;uniqueIndex;not null" json:"username"`
-	Email         string     `gorm:"column:email;size:100;uniqueIndex;default:null" json:"email"`
-	Password      string     `gorm:"column:password;size:255" json:"-"`
-	Nickname      string     `gorm:"column:nickname;size:100" json:"nickname"`
-	Avatar        string     `gorm:"column:avatar;size:500" json:"avatar"`
-	Phone         string     `gorm:"column:phone;size:30" json:"phone"`
-	Status        int        `gorm:"column:status;default:1" json:"status"`
-	EmailVerified int        `gorm:"column:email_verified;default:0" json:"emailVerified"`
-	TenantID      uint       `gorm:"column:tenant_id;default:1;index" json:"tenantId"`
-	LastLoginTime *time.Time `gorm:"column:last_login_time" json:"lastLoginTime"`
-	LastLoginIP   string     `gorm:"column:last_login_ip;size:50" json:"lastLoginIp"`
-	LoginCount    int        `gorm:"column:login_count;default:0" json:"loginCount"`
-	RegisterIP    string     `gorm:"column:register_ip;size:50" json:"registerIp"`
-	CreateTime    *time.Time `gorm:"column:create_time" json:"createTime"`
-	UpdateTime    *time.Time `gorm:"column:update_time" json:"updateTime"`
-	AccessToken   string     `gorm:"column:access_token;size:512" json:"-"`
-	RefreshToken  string     `gorm:"column:refresh_token;size:512" json:"-"`
-	TotpSecret    string     `gorm:"column:totp_secret;size:255" json:"-"`
-	TotpEnabled   bool       `gorm:"column:totp_enabled;default:false" json:"totpEnabled"`
+	ID            uint           `gorm:"primaryKey;autoIncrement" json:"id"`
+	Username      string         `gorm:"column:username;size:50;uniqueIndex;not null" json:"username"`
+	Email         NullableString `gorm:"column:email;size:100;uniqueIndex;default:null" json:"email"`
+	Password      string         `gorm:"column:password;size:255" json:"-"`
+	Nickname      string         `gorm:"column:nickname;size:100" json:"nickname"`
+	Avatar        string         `gorm:"column:avatar;size:500" json:"avatar"`
+	Phone         string         `gorm:"column:phone;size:30" json:"phone"`
+	Status        int            `gorm:"column:status;default:1" json:"status"`
+	EmailVerified int            `gorm:"column:email_verified;default:0" json:"emailVerified"`
+	TenantID      uint           `gorm:"column:tenant_id;default:1;index" json:"tenantId"`
+	LastLoginTime *time.Time     `gorm:"column:last_login_time" json:"lastLoginTime"`
+	LastLoginIP   string         `gorm:"column:last_login_ip;size:50" json:"lastLoginIp"`
+	LoginCount    int            `gorm:"column:login_count;default:0" json:"loginCount"`
+	RegisterIP    string         `gorm:"column:register_ip;size:50" json:"registerIp"`
+	CreateTime    *time.Time     `gorm:"column:create_time" json:"createTime"`
+	UpdateTime    *time.Time     `gorm:"column:update_time" json:"updateTime"`
+	AccessToken   string         `gorm:"column:access_token;size:512" json:"-"`
+	RefreshToken  string         `gorm:"column:refresh_token;size:512" json:"-"`
+	TotpSecret    string         `gorm:"column:totp_secret;size:255" json:"-"`
+	TotpEnabled   bool           `gorm:"column:totp_enabled;default:false" json:"totpEnabled"`
 }
 
 func (User) TableName() string { return "users" }
@@ -317,7 +317,6 @@ type Tenant struct {
 
 func (Tenant) TableName() string { return "tenants" }
 
-// OAuthClient is an open-platform machine client (client-credentials grant).
 // OAuthState is a short-lived, single-use CSRF state value for an OAuth login
 // or account-binding flow. Storing it in the database keeps validation working
 // across multiple server replicas.
@@ -368,20 +367,20 @@ func (UserWallet) TableName() string { return "user_wallets" }
 // IdempotencyKey is globally unique so retried requests cannot apply the same
 // money movement twice.
 type WalletTransaction struct {
-	ID                uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	UserID            uint      `gorm:"column:user_id;index;not null" json:"userId"`
-	Type              string    `gorm:"column:type;size:20;index;not null" json:"type"`
-	AmountCents       int64     `gorm:"column:amount_cents;not null" json:"amountCents"`
-	BalanceAfterCents int64     `gorm:"column:balance_after_cents;not null" json:"balanceAfterCents"`
-	BizType           string    `gorm:"column:biz_type;size:30;index" json:"bizType"`
-	BizNo             string    `gorm:"column:biz_no;size:64;index" json:"bizNo"`
-	IdempotencyKey    string    `gorm:"column:idempotency_key;size:128;uniqueIndex;not null" json:"-"`
-	TradeNo           string    `gorm:"column:trade_no;size:64" json:"tradeNo,omitempty"`
-	Remark            string    `gorm:"column:remark;size:255" json:"remark"`
-	OperatorType      string    `gorm:"column:operator_type;size:20;default:system" json:"operatorType"`
-	OperatorID        uint      `gorm:"column:operator_id;default:0" json:"operatorId"`
-	OperatorName      string    `gorm:"column:operator_name;size:100" json:"operatorName"`
-	CreateTime        time.Time `gorm:"column:create_time;index" json:"createTime"`
+	ID                uint           `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID            uint           `gorm:"column:user_id;index;not null" json:"userId"`
+	Type              string         `gorm:"column:type;size:20;index;not null" json:"type"`
+	AmountCents       int64          `gorm:"column:amount_cents;not null" json:"amountCents"`
+	BalanceAfterCents int64          `gorm:"column:balance_after_cents;not null" json:"balanceAfterCents"`
+	BizType           string         `gorm:"column:biz_type;size:30;index" json:"bizType"`
+	BizNo             string         `gorm:"column:biz_no;size:64;index" json:"bizNo"`
+	IdempotencyKey    string         `gorm:"column:idempotency_key;size:128;uniqueIndex;not null" json:"-"`
+	TradeNo           NullableString `gorm:"column:trade_no;size:64" json:"tradeNo,omitempty"`
+	Remark            string         `gorm:"column:remark;size:255" json:"remark"`
+	OperatorType      string         `gorm:"column:operator_type;size:20;default:system" json:"operatorType"`
+	OperatorID        uint           `gorm:"column:operator_id;default:0" json:"operatorId"`
+	OperatorName      string         `gorm:"column:operator_name;size:100" json:"operatorName"`
+	CreateTime        time.Time      `gorm:"column:create_time;index" json:"createTime"`
 }
 
 func (WalletTransaction) TableName() string { return "wallet_transactions" }

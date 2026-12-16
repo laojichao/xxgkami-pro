@@ -89,7 +89,6 @@ const showBindQRCode = async () => {
     }
     
     const jsonString = JSON.stringify(data)
-    console.log('Original JSON:', jsonString)
     
     // 2. AES加密
     // Key: xxgyyds-github-1
@@ -107,7 +106,6 @@ const showBindQRCode = async () => {
     
     // 密文 (Base64格式)
     const encryptedString = encrypted.toString()
-    console.log('Encrypted String:', encryptedString)
     
     // 3. 生成二维码
     qrCodeUrl.value = await QRCode.toDataURL(encryptedString, {

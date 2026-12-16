@@ -59,7 +59,7 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 		ensureIndexes(db)
 	}
 	if cfg.Seed {
-		if err := Seed(db, SeedOptions{AdminPassword: cfg.SeedAdminPassword}); err != nil {
+		if err := Seed(db, SeedOptions{AdminPassword: cfg.SeedAdminPassword, AdminUsername: cfg.SeedAdminUsername}); err != nil {
 			return nil, fmt.Errorf("seed: %w", err)
 		}
 	}
@@ -105,7 +105,7 @@ func ensureMySQLDatabase(dsn string) error {
 	if err := conn.QueryRow("SELECT VERSION()").Scan(&version); err == nil {
 		major := 0
 		fmt.Sscanf(version, "%d", &major)
-		if major > 0 && major < 8 {
+		if strings.Contains(strings.ToLower(version), "mariadb") || (major > 0 && major < 8) {
 			collation = "utf8mb4_general_ci"
 		}
 	}
@@ -151,6 +151,7 @@ func ensureIndexes(db *gorm.DB) {
 // built-in username/password pair.
 type SeedOptions struct {
 	AdminPassword string
+	AdminUsername string
 }
 
 // Seed inserts the default settings and demo data on a fresh installation.
@@ -230,14 +231,18 @@ func seed(db *gorm.DB, opts SeedOptions) error {
 		if strings.TrimSpace(opts.AdminPassword) == "" {
 			log.Println("[seed] warning: no administrator created; set SEED_ADMIN_PASSWORD or run cmd/install -admin <name> -password <password>")
 		} else {
+			username := strings.TrimSpace(opts.AdminUsername)
+			if username == "" {
+				username = "admin"
+			}
 			hash, err := bcrypt.GenerateFromPassword([]byte(opts.AdminPassword), bcrypt.DefaultCost)
 			if err != nil {
 				return fmt.Errorf("hash seed administrator password: %w", err)
 			}
-			if err := db.Create(&model.Admin{Username: "admin", Password: string(hash), Email: "admin@example.com", Role: "super_admin", TenantID: 1, CreateTime: &now}).Error; err != nil {
+			if err := db.Create(&model.Admin{Username: username, Password: string(hash), Email: "admin@example.com", Role: "super_admin", TenantID: 1, CreateTime: &now}).Error; err != nil {
 				return fmt.Errorf("create seed administrator: %w", err)
 			}
-			log.Println("[seed] created administrator user \"admin\" with the configured one-time password; change it after first login")
+			log.Printf("[seed] created administrator user %q with the configured one-time password; change it after first login", username)
 		}
 	}
 

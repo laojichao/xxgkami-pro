@@ -107,7 +107,7 @@ func userToken(t *testing.T, a *testApp, username string) string {
 	if err != nil {
 		t.Fatalf("hash password: %v", err)
 	}
-	user := model.User{Username: username, Email: username + "@example.com", Password: hash, Status: 1}
+	user := model.User{Username: username, Email: model.NullableString(username + "@example.com"), Password: hash, Status: 1}
 	if err := a.core.DB.Create(&user).Error; err != nil {
 		t.Fatalf("create user: %v", err)
 	}
@@ -616,8 +616,8 @@ func TestResetPasswordWithoutEmail(t *testing.T) {
 	if err := a.core.DB.Create(&user).Error; err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	codeHash := util.SHA256Hex(strings.ToLower(strings.TrimSpace(user.Email)) + "|reset_password|123456|" + a.core.Cfg.JWTSecret)
-	vc := model.VerificationCode{Email: user.Email, Code: codeHash, Type: "reset_password", ExpireTime: time.Now().Add(5 * time.Minute), CreateTime: time.Now()}
+	codeHash := util.SHA256Hex(strings.ToLower(strings.TrimSpace(string(user.Email))) + "|reset_password|123456|" + a.core.Cfg.JWTSecret)
+	vc := model.VerificationCode{Email: string(user.Email), Code: codeHash, Type: "reset_password", ExpireTime: time.Now().Add(5 * time.Minute), CreateTime: time.Now()}
 	if err := a.core.DB.Create(&vc).Error; err != nil {
 		t.Fatalf("create code: %v", err)
 	}

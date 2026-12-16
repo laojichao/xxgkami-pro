@@ -10,12 +10,12 @@ metadata:
   namespace: xxgkami
 type: Opaque
 # No default credentials are committed. Before applying this manifest, replace
-# the empty values below (or manage this Secret out-of-band); the server will
-# fail closed when DB_DSN or JWT_SECRET is missing.
+# the empty map below (or manage this Secret out-of-band); the server will fail
+# closed when DB_DSN or JWT_SECRET is missing. Example keys:
+#   DB_DSN: "xxgkami:<password>@tcp(mysql.database.svc.cluster.local:3306)/kami?charset=utf8mb4&parseTime=True&loc=Local"
+#   JWT_SECRET: "<at least 32 random characters>"
+#   SEED_ADMIN_PASSWORD: "<one-time password used only for first boot>"
 stringData: {}
-  # DB_DSN: "xxgkami:<password>@tcp(mysql.database.svc.cluster.local:3306)/kami?charset=utf8mb4&parseTime=True&loc=Local"
-  # JWT_SECRET: "<at least 32 random characters>"
-  # SEED_ADMIN_PASSWORD: "<one-time password used only for first boot>"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -29,6 +29,8 @@ data:
   GIN_MODE: "release"
   SEED: "false"
   SITE_URL: "https://kami.example.com"
+  # Adjust to the ingress controller / service CIDR in your cluster.
+  TRUSTED_PROXIES: "10.0.0.0/8"
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -124,29 +126,6 @@ spec:
     - name: http
       port: 80
       targetPort: 8080
----
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-metadata:
-  name: xxgkami
-  namespace: xxgkami
-spec:
-  scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: xxgkami
-  # HPA is intentionally capped at one replica: the RWO keys/uploads volumes
-  # cannot be safely mounted by multiple pods. Change to RWX/shared storage
-  # before raising minReplicas or maxReplicas.
-  minReplicas: 1
-  maxReplicas: 1
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 70
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress

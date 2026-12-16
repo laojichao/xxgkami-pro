@@ -128,6 +128,12 @@ const checkMaintenance = async () => {
   }
 }
 
+// 读取客户端可见 Cookie（OAuth state 防 CSRF 校验）
+const getCookieValue = (name) => {
+  const prefix = name + '='
+  return document.cookie.split(';').map(p => p.trim()).find(p => p.startsWith(prefix))?.slice(prefix.length) || ''
+}
+const looksLikeJwt = (value) => typeof value === 'string' && value.split('.').length === 3 && value.length > 20
 // 处理 OAuth 回调
 const handleOAuthCallback = async () => {
   const isBinding = sessionStorage.getItem('binding_mode') === 'true';
@@ -138,16 +144,23 @@ const handleOAuthCallback = async () => {
   let refreshToken = urlParams.get('refreshToken');
 
   // If not found in search, try hash (e.g. #/oauth/callback?token=...)
-  if (!token && window.location.hash.includes('?')) {
+  let hashParams = null;
+  if (window.location.hash.includes('?')) {
       const hashQuery = window.location.hash.split('?')[1];
-      const hashParams = new URLSearchParams(hashQuery);
-      token = hashParams.get('token');
-      refreshToken = hashParams.get('refreshToken');
+      hashParams = new URLSearchParams(hashQuery);
+      if (!token) token = hashParams.get('token');
+      if (!refreshToken) refreshToken = hashParams.get('refreshToken');
   }
-  
-  // If still not found, check if it's in the path (some routers might do this)
-  
-  if (token && refreshToken) {
+  const oauthState = urlParams.get('state') || hashParams?.get('state') || '';
+  const expectedState = getCookieValue('oauth_state_client');
+  document.cookie = 'oauth_state_client=; Max-Age=0; path=/';
+  if (!oauthState || !expectedState || oauthState !== expectedState) {
+      console.error('[App] OAuth state validation failed');
+      window.history.replaceState({}, document.title, window.location.pathname);
+      return true;
+  }
+
+  if (token && refreshToken && looksLikeJwt(token) && looksLikeJwt(refreshToken)) {
     console.log('[App] OAuth callback detected');
     
     if (isBinding) {

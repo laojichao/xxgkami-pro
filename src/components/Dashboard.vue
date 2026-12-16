@@ -478,7 +478,7 @@ onMounted(async () => {
   top: 0;
   left: 220px;
   right: 0;
-  z-index: 999;
+  z-index: 20;
   background: #ffffff;
   border-bottom: 1px solid #e5e7eb;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);

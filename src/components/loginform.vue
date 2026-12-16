@@ -844,7 +844,6 @@ const handleLogin = async () => {
   }
 
   loading.value = true
-  console.log('Login attempt:', { username: loginForm.username, type: userType.value })
   // Don't clear error immediately if it's from TOTP retry
   if (!showTotpInput.value) {
       errorMessage.value = ''
@@ -855,14 +854,11 @@ const handleLogin = async () => {
     // 调用后端API进行登录
     let response;
     if (userType.value === 'admin') {
-      console.log('Calling admin login API')
       response = await authApi.loginAdmin(loginForm.username, loginForm.password, loginForm.totpCode);
     } else {
-      console.log('Calling user login API')
       response = await authApi.loginUser(loginForm.username, loginForm.password);
     }
     
-    console.log('Login response:', response)
 
     if (response.success) {
       // Close TOTP modal if open

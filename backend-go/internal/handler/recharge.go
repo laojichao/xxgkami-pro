@@ -36,6 +36,7 @@ func (h *Handler) CreateRecharge(c *gin.Context) {
 
 // RechargeNotify is the independent Epay callback for wallet top-ups.
 func (h *Handler) RechargeNotify(c *gin.Context) {
+	_ = c.Request.ParseForm()
 	params := make(map[string]string)
 	for k, v := range c.Request.URL.Query() {
 		if len(v) > 0 {
@@ -56,8 +57,16 @@ func (h *Handler) RechargeNotify(c *gin.Context) {
 
 // RechargeReturn redirects the user back to the wallet page after Epay.
 func (h *Handler) RechargeReturn(c *gin.Context) {
+	// Only show a success state if the notification passed signature and
+	// amount verification; the return URL itself is not trustworthy.
 	status := "pending"
-	if c.Query("trade_status") == "TRADE_SUCCESS" {
+	params := make(map[string]string)
+	for k, v := range c.Request.URL.Query() {
+		if len(v) > 0 {
+			params[k] = v[0]
+		}
+	}
+	if err := service.NewRechargeService(h.Core).HandleRechargeNotify(params); err == nil {
 		status = "success"
 	}
 	siteURL := strings.TrimRight((&service.SettingsService{Core: h.Core}).Get("site_url", h.Core.Cfg.SiteURL), "/")

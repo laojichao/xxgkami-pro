@@ -39,12 +39,14 @@ func LoadOrCreateKeyManager(dir string) (*KeyManager, error) {
 
 	aesPath := filepath.Join(dir, "aes.key")
 	if data, err := os.ReadFile(aesPath); err == nil {
-		key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
-		if err == nil && len(key) == 32 {
-			km.AESKey = key
+		key, decodeErr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
+		if decodeErr != nil || len(key) != 32 {
+			return nil, fmt.Errorf("invalid AES key file %s: expected base64-encoded 32 bytes", aesPath)
 		}
-	}
-	if km.AESKey == nil {
+		km.AESKey = key
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read AES key file %s: %w", aesPath, err)
+	} else {
 		key := make([]byte, 32)
 		if _, err := rand.Read(key); err != nil {
 			return nil, err
@@ -65,14 +67,19 @@ func LoadOrCreateKeyManager(dir string) (*KeyManager, error) {
 			// Java KeyManagerService stored PKCS#8 keys as Base64 text.
 			der = decoded
 		}
-		if key, err := x509.ParsePKCS8PrivateKey(der); err == nil {
-			if ec, ok := key.(*ecdsa.PrivateKey); ok {
-				km.ECCPriv = ec
-				km.ECCPub = &ec.PublicKey
-			}
+		key, parseErr := x509.ParsePKCS8PrivateKey(der)
+		if parseErr != nil {
+			return nil, fmt.Errorf("invalid ECDSA private key file %s: %w", privPath, parseErr)
 		}
-	}
-	if km.ECCPriv == nil {
+		ec, ok := key.(*ecdsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("invalid ECDSA private key file %s: unexpected key type %T", privPath, key)
+		}
+		km.ECCPriv = ec
+		km.ECCPub = &ec.PublicKey
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read ECDSA private key file %s: %w", privPath, err)
+	} else {
 		key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 		if err != nil {
 			return nil, err
@@ -96,10 +103,15 @@ func LoadOrCreateKeyManager(dir string) (*KeyManager, error) {
 	}
 
 	pepperPath := filepath.Join(dir, "pepper.key")
-	if data, err := os.ReadFile(pepperPath); err == nil && len(strings.TrimSpace(string(data))) > 0 {
-		km.Pepper = []byte(strings.TrimSpace(string(data)))
-	}
-	if len(km.Pepper) == 0 {
+	if data, err := os.ReadFile(pepperPath); err == nil {
+		pepper := strings.TrimSpace(string(data))
+		if pepper == "" {
+			return nil, fmt.Errorf("invalid pepper key file %s: file is empty", pepperPath)
+		}
+		km.Pepper = []byte(pepper)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read pepper key file %s: %w", pepperPath, err)
+	} else {
 		km.Pepper = []byte(RandomHex(32))
 		if err := os.WriteFile(pepperPath, km.Pepper, 0o600); err != nil {
 			return nil, err
@@ -108,9 +120,16 @@ func LoadOrCreateKeyManager(dir string) (*KeyManager, error) {
 	return km, nil
 }
 
+// argon2Sem caps concurrent Argon2id work. Each derivation uses ~64 MiB and is
+// reachable from public card-verification endpoints, so unbounded concurrency
+// would let a small number of requests exhaust server memory.
+var argon2Sem = make(chan struct{}, 2)
+
 // Argon2Hash derives a 32-byte key using Argon2id, matching the Java params
 // (iterations=3, memory=65536 KiB, parallelism=1, 32-byte output).
 func Argon2Hash(input, salt []byte) []byte {
+	argon2Sem <- struct{}{}
+	defer func() { <-argon2Sem }()
 	return argon2.IDKey(input, salt, 3, 65536, 1, 32)
 }
 

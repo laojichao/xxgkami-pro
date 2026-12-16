@@ -230,19 +230,22 @@ func (s *WalletService) AdjustBalance(p AdjustWalletParams) (*model.UserWallet, 
 			wallet = *walletPtr
 			now := time.Now()
 			if p.Direction == "credit" {
-				if maxBalance > 0 && wallet.BalanceCents+p.AmountCents > maxBalance {
-					return NewAppError(400, "超出用户余额上限")
+				q := tx.Model(&model.UserWallet{}).Where("user_id = ?", p.TargetUserID)
+				if maxBalance > 0 {
+					q = q.Where("balance_cents + ? <= ?", p.AmountCents, maxBalance)
 				}
-				res := tx.Model(&model.UserWallet{}).Where("user_id = ?", p.TargetUserID).
-					Updates(map[string]any{
-						"balance_cents": gorm.Expr("balance_cents + ?", p.AmountCents),
-						"version":       gorm.Expr("version + 1"),
-						"update_time":   now,
-					})
+				res := q.Updates(map[string]any{
+					"balance_cents": gorm.Expr("balance_cents + ?", p.AmountCents),
+					"version":       gorm.Expr("version + 1"),
+					"update_time":   now,
+				})
 				if res.Error != nil {
 					return res.Error
 				}
 				if res.RowsAffected != 1 {
+					if maxBalance > 0 {
+						return NewAppError(400, "超出用户余额上限")
+					}
 					return NewAppError(409, "钱包更新失败，请重试")
 				}
 			} else {
@@ -413,11 +416,11 @@ func (s *WalletService) RefundBalanceOrder(p RefundOrderParams) (*model.Order, *
 			if err := tx.Create(&ledger).Error; err != nil {
 				return err
 			}
-			if p.DisableCards {
-				if err := tx.Model(&model.Card{}).Where("order_no = ? AND status = 0", order.OrderNo).
-					Update("status", 2).Error; err != nil {
-					return err
-				}
+			// A refund must always invalidate unused cards from the order;
+			// otherwise the buyer could keep the cards after getting the money back.
+			if err := tx.Model(&model.Card{}).Where("order_no = ? AND status = 0", order.OrderNo).
+				Update("status", 2).Error; err != nil {
+				return err
 			}
 			res = tx.Model(&model.Order{}).Where("order_no = ? AND status = ?", order.OrderNo, "completed").
 				Updates(map[string]any{"status": "refunded", "update_time": now})

@@ -66,7 +66,7 @@ func (s *MaintenanceService) notifyUsers(settings model.MaintenanceSettings) {
 			"{systemName}", systemName,
 		).Replace(tpl)
 		html := fmt.Sprintf("<p>%s，%s 你好，</p><p>%s</p><p>请等待系统维护完成后继续使用！</p>", systemName, user.Username, content)
-		s.Core.Mail.SendMaintenanceEmail(user.Email, subject, html)
+		s.Core.Mail.SendMaintenanceEmail(string(user.Email), subject, html)
 		time.Sleep(2 * time.Second)
 	}
 }
@@ -144,7 +144,6 @@ func (s *BackupService) CreateBackup() (string, error) {
 func (s *BackupService) portableDump(path string) error {
 	if s.Core.Cfg.DBDriver == "mysql" {
 		if _, err := exec.LookPath("mysqldump"); err == nil {
-			args := []string{"--single-transaction", "--skip-lock-tables", "--routines", "--triggers"}
 			if user, pass, addr, db, ok := parseMySQLDSN(s.Core.Cfg.DBDSN); ok {
 				host, port := addr, "3306"
 				if i := strings.LastIndex(addr, ":"); i > 0 {
@@ -156,7 +155,7 @@ func (s *BackupService) portableDump(path string) error {
 				cnf, cnfErr := writeMySQLDefaultsFile(user, pass, host, port)
 				if cnfErr == nil {
 					defer os.Remove(cnf)
-					args = append(args, "--defaults-extra-file="+cnf, db)
+					args := []string{"--defaults-extra-file=" + cnf, "--single-transaction", "--skip-lock-tables", "--routines", "--triggers", db}
 					cmd := exec.Command("mysqldump", args...)
 					out, err := os.Create(path)
 					if err == nil {

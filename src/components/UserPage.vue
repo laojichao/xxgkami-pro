@@ -801,6 +801,18 @@ export default {
     // 响应式数据
     const activeMenu = ref('dashboard')
     const drawerVisible = ref(false)
+    const safePaymentRedirect = (url) => {
+      try {
+        const target = new URL(url, window.location.origin)
+        if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+          throw new Error('unsupported payment URL scheme')
+        }
+        window.location.href = target.href
+      } catch (error) {
+        console.error('Invalid payment URL', error)
+        ElMessage.error('支付地址无效，请联系管理员')
+      }
+    }
     const loading = ref(false)
     const currentPage = ref(1)
     const pageSize = ref(10)
@@ -1061,7 +1073,7 @@ export default {
     const paymentMethod = ref('alipay')
     const purchaseHistory = ref([])
     const purchaseLoading = ref(false)
-    const epayEnabled = ref(true)
+    const epayEnabled = ref(false)
     const balanceEnabled = ref(false)
     const wallet = reactive({ balanceCents: 0, balance: '0.00' })
     const walletTransactions = ref([])
@@ -1154,7 +1166,7 @@ export default {
       try {
         const res = await walletApi.createRecharge(amountCents, rechargeForm.paymentMethod)
         if (res.success && res.data && res.data.payUrl) {
-          window.location.href = res.data.payUrl
+          safePaymentRedirect(res.data.payUrl)
           return
         }
         ElMessage.error(res.message || '创建充值订单失败')
@@ -1306,13 +1318,14 @@ export default {
       }, 3000); // 每3秒轮询一次
     }
 
-    onMounted(() => {
+    onMounted(async () => {
+        await fetchOAuthSettings();
         fetchOrders();
         fetchUserProfile();
         fetchPricing();
         fetchSocialBindings();
-        fetchOAuthSettings();
-        fetchWallet();
+        await fetchWallet();
+        fetchWalletTransactions();
         fetchRechargeOrders();
         
         // Check if returned from payment with success
@@ -1378,6 +1391,11 @@ export default {
 
     const handleMenuSelect = (index) => {
       activeMenu.value = index
+      if (index === 'wallet') {
+        fetchWallet()
+        fetchWalletTransactions()
+        fetchRechargeOrders()
+      }
     }
 
     const formatDateTime = (value) => {
@@ -1580,7 +1598,7 @@ export default {
              // 开始轮询该订单状态，防止用户在手机端支付后切回来页面未刷新
              pollOrderStatus(result.data.order_id);
              
-             window.location.href = result.paymentUrl;
+             safePaymentRedirect(result.paymentUrl);
              return;
           }
         

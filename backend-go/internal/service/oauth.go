@@ -60,7 +60,7 @@ func (s *OAuthService) GetLoginURL(providerType string, bindUserID uint) (string
 	}
 	req, _ := http.NewRequest(http.MethodGet, apiURL+"/connect.php?"+query.Encode(), nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	resp, err := util.NewSafeHTTPClient(15 * time.Second).Do(req)
 	if err != nil {
 		return "", NewAppError(500, "获取登录地址失败: "+err.Error())
 	}
@@ -106,7 +106,7 @@ func (s *OAuthService) HandleCallback(providerType, code, state, ip, userAgent s
 	query := url.Values{"act": {"callback"}, "appid": {appID}, "appkey": {appKey}, "code": {code}}
 	req, _ := http.NewRequest(http.MethodGet, apiURL+"/connect.php?"+query.Encode(), nil)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-	resp, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
+	resp, err := util.NewSafeHTTPClient(15 * time.Second).Do(req)
 	if err != nil {
 		return nil, NewAppError(500, "登录失败: "+err.Error())
 	}
@@ -129,11 +129,25 @@ func (s *OAuthService) HandleCallback(providerType, code, state, ip, userAgent s
 		return nil, NewAppError(400, "该社交账号已绑定其他用户")
 	}
 	if err != nil {
+		// A logged-in user started this OAuth flow to bind a social account.
+		// Bind it directly instead of asking them to register a second account.
+		if oauthState.BindUserID > 0 {
+			var user model.User
+			if err := s.Core.DB.First(&user, oauthState.BindUserID).Error; err != nil {
+				return nil, NewAppError(400, "绑定的用户不存在")
+			}
+			if user.Status != 1 {
+				return nil, NewAppError(403, "用户已被禁用")
+			}
+			if err := s.Core.DB.Create(&model.SocialUser{
+				UserID: oauthState.BindUserID, SocialUID: parsed.SocialUID, SocialType: providerType, CreateTime: now,
+			}).Error; err != nil {
+				return nil, err
+			}
+			return map[string]any{"bound": true}, nil
+		}
 		claims := util.JWTClaims{
 			"socialUid": parsed.SocialUID, "socialType": providerType, "nickname": parsed.Nickname,
-		}
-		if oauthState.BindUserID > 0 {
-			claims["bindUserId"] = oauthState.BindUserID
 		}
 		registerToken, err := s.Core.JWT.Sign(claims, "register", 10*time.Minute)
 		if err != nil {
@@ -147,6 +161,9 @@ func (s *OAuthService) HandleCallback(providerType, code, state, ip, userAgent s
 	var user model.User
 	if err := s.Core.DB.First(&user, social.UserID).Error; err != nil {
 		return nil, NewAppError(400, "绑定的用户不存在")
+	}
+	if user.Status != 1 {
+		return nil, NewAppError(403, "用户已被禁用")
 	}
 	access, err := s.Core.JWT.AccessToken(user.Username, util.JWTClaims{"role": "user", "id": user.ID})
 	if err != nil {
@@ -173,18 +190,18 @@ func (s *OAuthService) HandleCallback(providerType, code, state, ip, userAgent s
 		_ = err
 	}
 	return map[string]any{"token": access, "refreshToken": refresh, "userInfo": map[string]any{
-		"id": user.ID, "username": user.Username, "nickname": user.Nickname, "email": user.Email,
+		"id": user.ID, "username": user.Username, "nickname": user.Nickname, "email": string(user.Email),
 		"avatar": user.Avatar, "role": "user",
 	}}, nil
 }
 
-func (s *OAuthService) CallbackURL(needRegister bool, token, refreshToken, nickname string) string {
+func (s *OAuthService) CallbackURL(needRegister bool, token, refreshToken, nickname, state string) string {
 	_, _, _, domain := s.config()
 	if needRegister {
-		return fmt.Sprintf("%s/#/oauth/callback?needRegister=true&registerToken=%s&nickname=%s", domain,
-			url.QueryEscape(token), url.QueryEscape(nickname))
+		return fmt.Sprintf("%s/#/oauth/callback?needRegister=true&registerToken=%s&nickname=%s&state=%s", domain,
+			url.QueryEscape(token), url.QueryEscape(nickname), url.QueryEscape(state))
 	}
-	return fmt.Sprintf("%s/#/oauth/callback?token=%s&refreshToken=%s", domain, url.QueryEscape(token), url.QueryEscape(refreshToken))
+	return fmt.Sprintf("%s/#/oauth/callback?token=%s&refreshToken=%s&state=%s", domain, url.QueryEscape(token), url.QueryEscape(refreshToken), url.QueryEscape(state))
 }
 
 func NewOAuthService(core *Core) *OAuthService { return &OAuthService{Core: core} }

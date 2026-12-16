@@ -41,7 +41,7 @@ func (s *SystemMonitorService) Database() map[string]any {
 		}
 		return map[string]any{
 			"status": "online", "responseTime": time.Since(start).Milliseconds(), "databaseName": filepath.Base(s.Core.Cfg.DBDSN),
-			"databaseVersion": version, "driverName": "SQLite", "driverVersion": "3.x", "url": s.Core.Cfg.DBDSN,
+			"databaseVersion": version, "driverName": "SQLite", "driverVersion": "3.x",
 			"activeConnections": 1, "maxConnections": 1, "databaseSize": fmt.Sprintf("%.2f MB", sizeMB),
 			"tableCount": tableCount, "lastCheck": time.Now().Format("2006-01-02 15:04:05"),
 		}
@@ -57,7 +57,7 @@ func (s *SystemMonitorService) Database() map[string]any {
 	s.Core.DB.Raw("SELECT IFNULL(SUM(data_length+index_length)/1024/1024,0) FROM information_schema.tables WHERE table_schema = DATABASE()").Scan(&sizeMB)
 	return map[string]any{
 		"status": "online", "responseTime": time.Since(start).Milliseconds(), "databaseName": mysqlDatabaseName(s.Core.Cfg.DBDSN),
-		"databaseVersion": version, "driverName": "MySQL", "driverVersion": "8.0", "url": s.Core.Cfg.DBDSN,
+		"databaseVersion": version, "driverName": "MySQL", "driverVersion": "8.0",
 		"activeConnections": threads, "maxConnections": maxConn, "databaseSize": fmt.Sprintf("%.2f MB", sizeMB),
 		"tableCount": tableCount, "lastCheck": time.Now().Format("2006-01-02 15:04:05"),
 	}

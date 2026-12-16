@@ -110,7 +110,7 @@ func (a *AuthService) LoginUser(username, password, ip, userAgent string) (map[s
 		log.Printf("create user session for user %d failed: %v", user.ID, err)
 	}
 	return map[string]any{
-		"userInfo":     userInfo{ID: user.ID, Username: user.Username, Nickname: user.Nickname, Email: user.Email, Avatar: user.Avatar, Role: "user"},
+		"userInfo":     userInfo{ID: user.ID, Username: user.Username, Nickname: user.Nickname, Email: string(user.Email), Avatar: user.Avatar, Role: "user"},
 		"token":        access,
 		"refreshToken": refresh,
 	}, nil
@@ -248,7 +248,7 @@ func (a *AuthService) GetUserInfo(id uint, role string) (any, error) {
 	if err := a.Core.DB.First(&user, id).Error; err != nil {
 		return nil, NewAppError(404, "用户不存在")
 	}
-	return userInfo{ID: user.ID, Username: user.Username, Nickname: user.Nickname, Email: user.Email, Avatar: user.Avatar, Role: "user"}, nil
+	return userInfo{ID: user.ID, Username: user.Username, Nickname: user.Nickname, Email: string(user.Email), Avatar: user.Avatar, Role: "user"}, nil
 }
 
 func (a *AuthService) UpdateAdmin(id uint, username, password, email string) error {
@@ -405,7 +405,7 @@ func (a *AuthService) Register(req model.RegisterRequest, ip string) (map[string
 		nickname = req.Username
 	}
 	now := time.Now()
-	user := model.User{Username: req.Username, Email: req.Email, Password: hash, Nickname: nickname, Phone: req.Phone,
+	user := model.User{Username: req.Username, Email: model.NullableString(req.Email), Password: hash, Nickname: nickname, Phone: req.Phone,
 		Status: 1, EmailVerified: 1, RegisterIP: ip, CreateTime: &now, UpdateTime: &now}
 	if err := a.Core.DB.Create(&user).Error; err != nil {
 		return nil, err
@@ -413,7 +413,7 @@ func (a *AuthService) Register(req model.RegisterRequest, ip string) (map[string
 	a.assignFirstAPIKey(user.ID)
 	a.Core.DB.Where("email = ? AND type = ?", req.Email, "register").Delete(&model.VerificationCode{})
 	a.Core.Mail.SendRegistrationSuccess(req.Email)
-	a.Core.Hooks.Dispatch("user.registered", map[string]any{"userId": user.ID, "username": user.Username, "email": user.Email})
+	a.Core.Hooks.Dispatch("user.registered", map[string]any{"userId": user.ID, "username": user.Username, "email": string(user.Email)})
 	return map[string]any{"id": user.ID, "username": user.Username}, nil
 }
 
@@ -455,8 +455,15 @@ func (a *AuthService) RegisterBind(req model.RegisterBindRequest, ip string) (ma
 		nickname = req.Username
 	}
 	now := time.Now()
-	user := model.User{Username: req.Username, Email: req.Email, Password: hash, Nickname: nickname, Phone: req.Phone,
-		Status: 1, EmailVerified: 1, RegisterIP: ip, CreateTime: &now, UpdateTime: &now}
+	emailVerified := 0
+	if req.Email != "" && req.EmailCode != "" {
+		if err := a.verifyCode(req.Email, req.EmailCode, "register"); err != nil {
+			return nil, err
+		}
+		emailVerified = 1
+	}
+	user := model.User{Username: req.Username, Email: model.NullableString(req.Email), Password: hash, Nickname: nickname, Phone: req.Phone,
+		Status: 1, EmailVerified: emailVerified, RegisterIP: ip, CreateTime: &now, UpdateTime: &now}
 	create := a.Core.DB
 	if user.Email == "" {
 		create = create.Omit("email")
@@ -471,7 +478,7 @@ func (a *AuthService) RegisterBind(req model.RegisterBindRequest, ip string) (ma
 	a.Core.DB.Model(&user).Updates(map[string]any{"access_token": access, "refresh_token": refresh,
 		"last_login_time": now, "last_login_ip": ip, "login_count": 1})
 	return map[string]any{"token": access, "refreshToken": refresh, "userInfo": map[string]any{
-		"id": user.ID, "username": user.Username, "nickname": user.Nickname, "email": user.Email,
+		"id": user.ID, "username": user.Username, "nickname": user.Nickname, "email": string(user.Email),
 		"avatar": user.Avatar, "role": "user",
 	}}, nil
 }
@@ -504,7 +511,7 @@ func (a *AuthService) ResetPassword(req model.ResetPasswordRequest) error {
 		if err := a.Core.DB.Where("username = ?", req.Username).First(&user).Error; err != nil || user.Email == "" {
 			return NewAppError(400, "用户不存在或未绑定邮箱")
 		}
-		req.Email = user.Email
+		req.Email = string(user.Email)
 	}
 	if err := a.verifyCode(req.Email, code, "reset_password"); err != nil {
 		return err

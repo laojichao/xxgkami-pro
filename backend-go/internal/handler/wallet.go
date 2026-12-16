@@ -24,8 +24,8 @@ func walletResponse(w *model.UserWallet) gin.H {
 	}
 }
 
-func walletTransactionResponse(tx model.WalletTransaction) gin.H {
-	return gin.H{
+func walletTransactionResponse(tx model.WalletTransaction, includeOperator bool) gin.H {
+	resp := gin.H{
 		"id":                tx.ID,
 		"userId":            tx.UserID,
 		"type":              tx.Type,
@@ -36,16 +36,19 @@ func walletTransactionResponse(tx model.WalletTransaction) gin.H {
 		"bizType":           tx.BizType,
 		"bizNo":             tx.BizNo,
 		"remark":            tx.Remark,
-		"operatorType":      tx.OperatorType,
-		"operatorName":      tx.OperatorName,
 		"createTime":        tx.CreateTime,
 	}
+	if includeOperator {
+		resp["operatorType"] = tx.OperatorType
+		resp["operatorName"] = tx.OperatorName
+	}
+	return resp
 }
 
-func walletTransactionsResponse(rows []model.WalletTransaction, total int64, page, size int) gin.H {
+func walletTransactionsResponse(rows []model.WalletTransaction, total int64, page, size int, includeOperator bool) gin.H {
 	items := make([]gin.H, len(rows))
 	for i, tx := range rows {
-		items[i] = walletTransactionResponse(tx)
+		items[i] = walletTransactionResponse(tx, includeOperator)
 	}
 	return gin.H{"items": items, "total": total, "page": page, "size": size}
 }
@@ -78,7 +81,7 @@ func (h *Handler) ListMyWalletTransactions(c *gin.Context) {
 		HandleError(c, err)
 		return
 	}
-	Success(c, walletTransactionsResponse(rows, total, page, size))
+	Success(c, walletTransactionsResponse(rows, total, page, size, false))
 }
 
 // PayWithBalance pays a pending balance order from the current user's wallet.
@@ -133,12 +136,15 @@ func (h *Handler) AdminListUserWalletTransactions(c *gin.Context) {
 		HandleError(c, err)
 		return
 	}
-	Success(c, walletTransactionsResponse(rows, total, page, size))
+	Success(c, walletTransactionsResponse(rows, total, page, size, true))
 }
 
 // AdminListWalletTransactions returns the global ledger with optional filters.
 func (h *Handler) AdminListWalletTransactions(c *gin.Context) {
-	userID := uint(queryInt(c, "userId", 0))
+	userID := uint(0)
+	if v := queryInt(c, "userId", 0); v > 0 {
+		userID = uint(v)
+	}
 	page, size := queryInt(c, "page", 1), queryInt(c, "size", 20)
 	var startTime, endTime *time.Time
 	if raw := strings.TrimSpace(c.Query("startTime")); raw != "" {
@@ -157,7 +163,7 @@ func (h *Handler) AdminListWalletTransactions(c *gin.Context) {
 		HandleError(c, err)
 		return
 	}
-	Success(c, walletTransactionsResponse(rows, total, page, size))
+	Success(c, walletTransactionsResponse(rows, total, page, size, true))
 }
 
 // AdminAdjustWallet credits or debits a user wallet. Route-level RBAC limits

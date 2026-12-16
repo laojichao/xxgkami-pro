@@ -193,11 +193,11 @@ CREATE TABLE `cards`  (
   PRIMARY KEY (`id`) USING BTREE,
   UNIQUE INDEX `card_key`(`card_key`(191) ASC) USING BTREE,
   UNIQUE INDEX `encrypted_key`(`encrypted_key`(191) ASC) USING BTREE,
-  INDEX `device_id`(`device_id` ASC) USING BTREE,
+  INDEX `device_id`(`device_id`(191) ASC) USING BTREE,
   INDEX `creator_type`(`creator_type` ASC) USING BTREE,
   INDEX `creator_id`(`creator_id` ASC) USING BTREE,
   INDEX `creator_name`(`creator_name` ASC) USING BTREE,
-  INDEX `idx_machine_code`(`machine_code` ASC) USING BTREE,
+  INDEX `idx_machine_code`(`machine_code`(191) ASC) USING BTREE,
   INDEX `idx_cards_order_no`(`order_no` ASC) USING BTREE
 ) ENGINE = InnoDB AUTO_INCREMENT = 149 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = DYNAMIC;
 
@@ -504,7 +504,7 @@ CREATE TABLE `user_sessions`  (
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
   `last_activity` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '最后活动时间',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `session_token`(`session_token` ASC) USING BTREE,
+  UNIQUE INDEX `session_token`(`session_token`(191) ASC) USING BTREE,
   INDEX `idx_user_sessions_refresh_token_hash`(`refresh_token_hash` ASC) USING BTREE,
   INDEX `user_id`(`user_id` ASC) USING BTREE,
   INDEX `expires_at`(`expires_at` ASC) USING BTREE,
@@ -549,9 +549,7 @@ CREATE TABLE `users`  (
 ) ENGINE = InnoDB AUTO_INCREMENT = 8 CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '普通用户表' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
--- Records of users
--- ----------------------------
-INSERT INTO `users` VALUES (1, 'testuser', 'test@example.com', '$2y$10$gxgRAiv63rkmLDQcg1WcdumpGSKoia1pt5hVYsK2cJSpcwzVRFnjq', '测试用户', NULL, NULL, 1, 0, '2026-05-06 12:05:51', '127.0.0.1', 12, '127.0.0.1', '2025-09-22 03:35:00', '2026-05-06 12:06:01', NULL, NULL, 1, NULL, 0);
+-- Records of users (no demo account is seeded)
 
 -- ----------------------------
 -- Table structure for verification_codes

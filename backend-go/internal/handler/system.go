@@ -2,6 +2,7 @@ package handler
 
 import (
 	"hash/crc32"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -16,7 +17,15 @@ import (
 // ---- maintenance ----
 
 func (h *Handler) MaintenanceStatus(c *gin.Context) {
-	Success(c, service.NewMaintenanceService(h.Core).Get())
+	s := service.NewMaintenanceService(h.Core).Get()
+	if role, _ := c.Get("role"); role == "admin" || role == "super_admin" {
+		Success(c, s)
+		return
+	}
+	Success(c, gin.H{
+		"enabled": s.Enabled, "content": s.Content,
+		"maintenanceTime": s.MaintenanceTime, "startTime": s.StartTime,
+	})
 }
 
 func (h *Handler) MaintenanceUpdate(c *gin.Context) {
@@ -136,12 +145,22 @@ func (h *Handler) CheckUpdate(c *gin.Context) {
 func (h *Handler) OAuthLogin(c *gin.Context) {
 	provider := c.Param("type")
 	c.SetCookie("oauth_type", provider, 300, "/", "", false, true)
-	url, err := service.NewOAuthService(h.Core).GetLoginURL(provider, uint(h.currentUserID(c)))
+	loginURL, err := service.NewOAuthService(h.Core).GetLoginURL(provider, uint(h.currentUserID(c)))
 	if err != nil {
 		HandleError(c, err)
 		return
 	}
-	c.Redirect(302, url)
+	// Bind the OAuth state to this browser so an attacker cannot force a
+	// victim to complete a login flow started elsewhere (login CSRF).
+	if u, parseErr := url.Parse(loginURL); parseErr == nil {
+		if st := u.Query().Get("state"); st != "" {
+			c.SetCookie("oauth_state", st, 600, "/", "", false, true)
+			// Non-HttpOnly companion cookie lets the SPA verify that the
+			// callback belongs to a flow initiated by this browser.
+			c.SetCookie("oauth_state_client", st, 600, "/", "", false, false)
+		}
+	}
+	c.Redirect(302, loginURL)
 }
 
 func (h *Handler) OAuthCallback(c *gin.Context) {
@@ -157,25 +176,31 @@ func (h *Handler) OAuthCallback(c *gin.Context) {
 	if state == "" {
 		state = c.PostForm("state")
 	}
+	expectedState, _ := c.Cookie("oauth_state")
+	if expectedState == "" || state == "" || state != expectedState {
+		c.Redirect(302, "/#/oauth/callback?error="+url.QueryEscape("登录状态已失效，请重新发起登录"))
+		return
+	}
+	c.SetCookie("oauth_state", "", -1, "/", "", false, true)
 	result, err := service.NewOAuthService(h.Core).HandleCallback(provider, code, state, c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
-		c.Redirect(302, "/#/oauth/callback?error="+err.Error())
+		c.Redirect(302, "/#/oauth/callback?error="+url.QueryEscape(err.Error()))
 		return
 	}
 	svc := service.NewOAuthService(h.Core)
 	if bound, _ := result["bound"].(bool); bound {
-		c.Redirect(302, "/#/oauth/callback?bound=true")
+		c.Redirect(302, "/#/oauth/callback?bound=true&state="+url.QueryEscape(state))
 		return
 	}
 	if need, _ := result["needRegister"].(bool); need {
 		nick, _ := result["nickname"].(string)
 		token, _ := result["registerToken"].(string)
-		c.Redirect(302, svc.CallbackURL(true, token, "", nick))
+		c.Redirect(302, svc.CallbackURL(true, token, "", nick, state))
 		return
 	}
 	token, _ := result["token"].(string)
 	refresh, _ := result["refreshToken"].(string)
-	c.Redirect(302, svc.CallbackURL(false, token, refresh, ""))
+	c.Redirect(302, svc.CallbackURL(false, token, refresh, "", state))
 }
 
 // ---- payment ----

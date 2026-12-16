@@ -348,6 +348,9 @@ const walletTxTypeText = (type) => {
 
 const openWalletModal = async (user) => {
   walletUser.value = user
+  walletData.balanceCents = 0
+  walletData.balance = '0.00'
+  walletTransactions.value = []
   walletModalVisible.value = true
   await Promise.all([fetchUserWallet(user.id), fetchUserWalletTransactions(user.id)])
 }
