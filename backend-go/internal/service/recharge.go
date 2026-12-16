@@ -107,7 +107,7 @@ func (s *RechargeService) CreateRechargePaymentURL(userID uint, amountCents int6
 	if notifyURL == "" {
 		notifyURL = siteURL + "/api/payment/recharge/notify"
 	}
-	returnURL := siteURL + "/#/user?recharge=success"
+	returnURL := siteURL + "/api/payment/recharge/return"
 	params := map[string]string{
 		"pid": pid, "type": paymentMethod, "out_trade_no": rechargeNo,
 		"notify_url": notifyURL, "return_url": returnURL, "name": "余额充值",

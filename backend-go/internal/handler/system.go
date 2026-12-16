@@ -2,6 +2,7 @@ package handler
 
 import (
 	"hash/crc32"
+	"log"
 	"net/url"
 	"strconv"
 	"strings"
@@ -145,7 +146,18 @@ func (h *Handler) CheckUpdate(c *gin.Context) {
 func (h *Handler) OAuthLogin(c *gin.Context) {
 	provider := c.Param("type")
 	c.SetCookie("oauth_type", provider, 300, "/", "", false, true)
-	loginURL, err := service.NewOAuthService(h.Core).GetLoginURL(provider, uint(h.currentUserID(c)))
+	bindUserID := uint(h.currentUserID(c))
+	// A top-level redirect cannot carry the Authorization header. The SPA
+	// therefore exchanges its access token for a short-lived bind token and
+	// passes the pair as query parameters; validate it here.
+	if bindUserID == 0 {
+		if userID := uint(queryInt(c, "bind_user_id", 0)); userID > 0 {
+			if token := strings.TrimSpace(c.Query("bind_token")); token != "" && service.NewAuthService(h.Core).ValidateBindToken(userID, token) {
+				bindUserID = userID
+			}
+		}
+	}
+	loginURL, err := service.NewOAuthService(h.Core).GetLoginURL(provider, bindUserID)
 	if err != nil {
 		HandleError(c, err)
 		return
@@ -184,7 +196,9 @@ func (h *Handler) OAuthCallback(c *gin.Context) {
 	c.SetCookie("oauth_state", "", -1, "/", "", false, true)
 	result, err := service.NewOAuthService(h.Core).HandleCallback(provider, code, state, c.ClientIP(), c.Request.UserAgent())
 	if err != nil {
-		c.Redirect(302, "/#/oauth/callback?error="+url.QueryEscape(err.Error()))
+		// Never reflect provider/config errors (they can contain app credentials).
+		log.Printf("[oauth] callback failed: %v", err)
+		c.Redirect(302, "/#/oauth/callback?error="+url.QueryEscape("授权失败，请稍后重试"))
 		return
 	}
 	svc := service.NewOAuthService(h.Core)

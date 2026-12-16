@@ -266,6 +266,30 @@ const goToRepo = () => {
   font-size: 14px;
 }
 
+.info-content {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  margin-bottom: 24px;
+}
+
+.info-card {
+  height: 100%;
+}
+
+.card-header {
+  font-weight: bold;
+}
+
+.timeline-section {
+  margin-top: 24px;
+}
+
+.link {
+  color: #409eff;
+  text-decoration: none;
+}
+
 .copyright-content {
   color: #606266;
   line-height: 1.6;

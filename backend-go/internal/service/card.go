@@ -453,7 +453,7 @@ func (s *CardService) useCountCard(card *model.Card, deviceID, ip, machineCode s
 		// The conditional UPDATE is the only place the quota is consumed. A
 		// stale in-memory read cannot overdraw the card under concurrency.
 		res := tx.Model(&model.Card{}).
-			Where("id = ? AND remaining_count > 0 AND status IN (0, 1)", card.ID).
+			Where("id = ? AND remaining_count > 0 AND status IN (0, 1) AND (machine_code = '' OR machine_code = ?)", card.ID, machineCode).
 			Updates(updates)
 		if res.Error != nil {
 			return res.Error

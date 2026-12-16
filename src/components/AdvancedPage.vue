@@ -331,6 +331,9 @@ const exportAnalytics = () => {
       a.click()
       URL.revokeObjectURL(a.href)
     })
+    .catch(error => {
+      ElMessage.error(error.message || '导出失败')
+    })
 }
 
 const messages = ref([])
@@ -386,12 +389,14 @@ const loadPlugins = async () => {
 }
 
 const createPlugin = async () => {
-  try {
-    const target = new URL(pluginForm.entryUrl)
-    if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('unsupported scheme')
-  } catch (e) {
-    ElMessage.error('插件入口地址必须是有效的 http/https URL')
-    return
+  if (pluginForm.entryUrl.trim()) {
+    try {
+      const target = new URL(pluginForm.entryUrl)
+      if (target.protocol !== 'http:' && target.protocol !== 'https:') throw new Error('unsupported scheme')
+    } catch (e) {
+      ElMessage.error('插件入口地址必须是有效的 http/https URL')
+      return
+    }
   }
   const res = await advancedApi.pluginCreate(pluginForm)
   if (res.success) {

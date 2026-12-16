@@ -491,10 +491,11 @@ const disableTotp = async () => {
         return
     }
     if (!credential) return;
-    const payload = /^\d{6}$/.test(credential) ? { code: credential } : { password: credential };
+    // Send the same value for both proofs: the backend accepts a valid password
+    // OR a valid TOTP code, so a six-digit password remains usable.
     totpLoading.value = true;
     try {
-        const res = await authApi.disableTotp(props.userInfo.id, payload.password || '', payload.code || '');
+        const res = await authApi.disableTotp(props.userInfo.id, credential, credential);
         if (res.success) {
             showToast('Authenticator 已禁用', 'success');
             // Update local user info
@@ -656,13 +657,13 @@ const resetSettings = () => {
       systemDescription: '专业的卡密管理系统',
       defaultLanguage: 'zh-CN',
       timezone: 'Asia/Shanghai',
-      site_url: '',
+      site_url: settings.site_url || 'http://localhost:5173',
       autoBackup: true,
       backupFrequency: 'daily',
       backupRetention: 7,
       dataCompression: true,
-      payment_enabled: 'true',
-      epay_api_url: 'https://pay.myzfw.com/',
+      payment_enabled: 'false',
+      epay_api_url: 'https://www.ezfpy.cn/',
       epay_pid: '',
       epay_key: '',
       epay_notify_url: '',

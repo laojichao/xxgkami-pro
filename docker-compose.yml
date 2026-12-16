@@ -12,7 +12,7 @@ services:
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h 127.0.0.1 -uroot"]
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysqladmin ping -h 127.0.0.1 -u\"$$MYSQL_USER\""]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -30,15 +30,25 @@ services:
       # Set DB_DSN explicitly, e.g. xxgkami:<password>@tcp(mysql:3306)/kami?charset=utf8mb4&parseTime=True&loc=Local
       DB_DSN: ${DB_DSN:?DB_DSN is required; do not use an implicit root password}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      # First boot: set SEED=true and SEED_ADMIN_PASSWORD=<one-time-password>.
       SEED: ${SEED:-false}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
       SITE_URL: ${SITE_URL:-http://localhost:8080}
       # Set this to the reverse proxy's address/network. Trusting only private
       # proxy ranges keeps spoofed X-Forwarded-For headers from public clients.
-      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12,127.0.0.1}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1}
       GIN_MODE: release
     ports:
-      - "127.0.0.1:${APP_PORT:-8080}:8080"
+      # Exposed through a host reverse proxy only; set APP_BIND=0.0.0.0 if you
+      # intentionally publish the backend without one.
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8080}:8080"
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
     volumes:
       - xxg_data:/app/data
       - xxg_uploads:/app/uploads

@@ -497,6 +497,7 @@ onMounted(async () => {
 
 @media (max-width: 768px) {
   .create-progress-bar {
+    top: 3.5rem;
     left: 0;
   }
 }

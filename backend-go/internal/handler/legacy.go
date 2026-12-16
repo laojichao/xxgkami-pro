@@ -60,7 +60,7 @@ func (h *Handler) LegacyVerify(c *gin.Context) {
 	card, err := service.NewCardService(h.Core).UseLegacyCard(cardKey, deviceID, c.ClientIP(), apiKeySecret, machineCode, verifyMethod)
 	if err != nil {
 		status, code := legacyErrorStatus(err)
-		legacyFail(c, status, code, err.Error())
+		legacyFail(c, status, code, legacyErrorMessage(err))
 		return
 	}
 	count := card.CardType == "count"
@@ -68,10 +68,29 @@ func (h *Handler) LegacyVerify(c *gin.Context) {
 	if count {
 		message = fmt.Sprintf("验证成功，剩余次数：%d", card.RemainingCount)
 	}
-	data := legacyCardData(card, count)
+	var expire *time.Time
+	if card.EncryptionType == "advanced" && card.ExpireTime == nil {
+		var status model.CardStatus
+		if err := h.Core.DB.Where("card_hash = ?", card.EncryptedKey).First(&status).Error; err == nil {
+			expire = status.ExpireTime
+		}
+	} else {
+		expire = card.ExpireTime
+	}
+	data := legacyCardData(card, count, expire)
 	// Echo the key the caller supplied, not the stored hash/marker.
 	data["card_key"] = cardKey
 	c.JSON(http.StatusOK, legacyResponse{Code: 0, Message: message, Data: data})
+}
+
+// legacyErrorMessage returns only API-safe error text. Unexpected database or
+// internal errors must not be reflected to unauthenticated legacy clients.
+func legacyErrorMessage(err error) string {
+	var appErr *service.AppError
+	if errors.As(err, &appErr) {
+		return appErr.Message
+	}
+	return "验证失败，请稍后重试"
 }
 
 // legacyErrorStatus maps the shared CardService errors to the legacy API's
@@ -122,7 +141,7 @@ func legacyParams(c *gin.Context) (string, string, string, string) {
 	return strings.TrimSpace(c.Query("card_key")), strings.TrimSpace(c.Query("device_id")), strings.TrimSpace(c.Query("api_key")), strings.TrimSpace(c.Query("machine_code"))
 }
 
-func legacyCardData(card *model.Card, count bool) map[string]any {
+func legacyCardData(card *model.Card, count bool, expire *time.Time) map[string]any {
 	data := map[string]any{
 		"card_key":       card.CardKey,
 		"status":         card.Status,
@@ -135,7 +154,7 @@ func legacyCardData(card *model.Card, count bool) map[string]any {
 		data["total_count"] = card.TotalCount
 		data["remaining_count"] = card.RemainingCount
 	} else {
-		data["expire_time"] = formatTime(card.ExpireTime)
+		data["expire_time"] = formatTime(expire)
 		if card.CardType == "time" {
 			data["duration"] = card.Duration
 		}

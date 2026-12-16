@@ -316,7 +316,7 @@ INSERT INTO `settings` VALUES (70, 'backupFrequency', 'daily');
 INSERT INTO `settings` VALUES (71, 'backupRetention', '8');
 INSERT INTO `settings` VALUES (72, 'dataCompression', 'true');
 INSERT INTO `settings` VALUES (73, 'payment_enabled', 'false');
-INSERT INTO `settings` VALUES (74, 'epay_api_url', 'https://www.ezfpy.cn/');
+INSERT INTO `settings` VALUES (74, 'epay_api_url', '');
 INSERT INTO `settings` VALUES (75, 'epay_pid', '');
 INSERT INTO `settings` VALUES (76, 'epay_key', '');
 INSERT INTO `settings` VALUES (77, 'epay_notify_url', '');

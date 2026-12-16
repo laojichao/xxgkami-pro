@@ -2,6 +2,7 @@
   <div class="nav-shell">
     <button
       class="mobile-menu-toggle"
+      :class="{ 'is-open': mobileOpen }"
       type="button"
       aria-label="打开导航菜单"
       @click="toggleMobileNav"
@@ -518,6 +519,12 @@ const handleSubMenuClick = (tab, section) => {
 }
 
 @media (max-width: 768px) {
+  .mobile-menu-toggle.is-open {
+    top: auto;
+    bottom: 1rem;
+    left: 1rem;
+  }
+
   .mobile-menu-toggle {
     display: flex;
     align-items: center;

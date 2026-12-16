@@ -14,6 +14,9 @@ import (
 // check itself failed.
 func main() {
 	cfg := config.Load()
+	// Reconciliation must never mutate the database being audited.
+	cfg.RunMigrations = false
+	cfg.Seed = false
 	db, err := store.Init(cfg)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "reconcile: open database: %v\n", err)

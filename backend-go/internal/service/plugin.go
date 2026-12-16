@@ -109,12 +109,12 @@ func (p *PluginService) Dispatch(event string, payload map[string]any) {
 		if plugin.EntryURL == "" || !hookMatches(plugin.HookEvents, event) {
 			continue
 		}
-		if _, err := util.ValidateOutboundURL(plugin.EntryURL); err != nil {
-			log.Printf("[plugin] blocked unsafe dispatch target %s: %v", plugin.EntryURL, err)
-			continue
-		}
 		body, _ := json.Marshal(map[string]any{"event": event, "timestamp": time.Now().Unix(), "data": payload})
 		go func(url string, data []byte) {
+			if _, err := util.ValidateOutboundURL(url); err != nil {
+				log.Printf("[plugin] blocked unsafe dispatch target %s: %v", url, err)
+				return
+			}
 			client := util.NewSafeHTTPClient(5 * time.Second)
 			resp, err := client.Post(url, "application/json", bytes.NewReader(data))
 			if err != nil {

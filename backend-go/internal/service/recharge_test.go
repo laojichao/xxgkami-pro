@@ -15,11 +15,12 @@ import (
 func newRechargeTestCore(t *testing.T) *Core {
 	t.Helper()
 	cfg := &config.Config{
-		DBDriver:      "sqlite",
-		DBDSN:         filepath.Join(t.TempDir(), "recharge.db"),
-		SiteURL:       "http://localhost:5173",
-		RunMigrations: true,
-		Seed:          true,
+		DBDriver:          "sqlite",
+		DBDSN:             filepath.Join(t.TempDir(), "recharge.db"),
+		SiteURL:           "http://localhost:5173",
+		RunMigrations:     true,
+		Seed:              true,
+		SeedAdminPassword: "test-admin-password",
 	}
 	db, err := store.Init(cfg)
 	if err != nil {

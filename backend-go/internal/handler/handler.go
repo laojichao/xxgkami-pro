@@ -95,7 +95,7 @@ func queryInt(c *gin.Context, name string, def int) int {
 // RegisterRoutes wires the complete HTTP surface (PHP-compatible endpoints,
 // Java-compatible endpoints and the new roadmap APIs).
 func (h *Handler) RegisterRoutes(r *gin.Engine) {
-	r.Use(middleware.BodyLimit(h.Core.Cfg.MaxBodyBytes, h.Core.Cfg.UploadMaxBodyBytes), middleware.CORS(h.Core.Cfg.CORSOrigins), middleware.I18n(h.Core), middleware.Metrics(h.Monitor), middleware.OptionalAuth(h.Core))
+	r.Use(middleware.CORS(h.Core.Cfg.CORSOrigins), middleware.BodyLimit(h.Core.Cfg.MaxBodyBytes, h.Core.Cfg.UploadMaxBodyBytes), middleware.I18n(h.Core), middleware.Metrics(h.Monitor), middleware.OptionalAuth(h.Core))
 
 	r.GET("/health", h.Health)
 	contextPath := h.Core.Cfg.ContextPath
@@ -121,7 +121,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 			auth.GET("/user/info", h.UserInfo)
 			auth.POST("/totp/setup", h.TotpSetup)
 			auth.POST("/totp/enable", h.TotpEnable)
-			auth.POST("/totp/disable", h.TotpDisable)
+			auth.POST("/totp/disable", middleware.RateLimit(5, time.Minute), h.TotpDisable)
 			auth.POST("/reset-code", middleware.RateLimit(5, time.Minute), h.SendResetCode)
 			auth.POST("/reset-password", middleware.RateLimit(5, time.Minute), h.ResetPassword)
 			auth.GET("/bind/token", h.BindToken)

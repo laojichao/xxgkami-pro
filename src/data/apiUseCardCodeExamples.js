@@ -16,12 +16,7 @@ export const API_USE_CARD_EXAMPLES = [
 curl -G "${'BASE_URL'}/v1/use_card" \\
   --data-urlencode "api_key=YOUR_API_KEY" \\
   --data-urlencode "card_key=YOUR_CARD_KEY" \\
-  --data-urlencode "machine_code=YOUR_MACHINE_CODE"
-
-# POST JSON
-curl -X POST "${'BASE_URL'}/v1/use_card" \\
-  -H "Content-Type: application/json" \\
-  -d '{"api_key":"YOUR_API_KEY","card_key":"YOUR_CARD_KEY","machine_code":"YOUR_MACHINE_CODE"}'`
+  --data-urlencode "machine_code=YOUR_MACHINE_CODE"`
   },
   {
     id: 'curl-post-json',

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -119,8 +120,11 @@ func (d *safeDialer) DialContext(ctx context.Context, network, address string) (
 		return d.dialer.DialContext(ctx, network, net.JoinHostPort(host, port))
 	}
 	ips, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil || len(ips) == 0 {
+	if err != nil {
 		return nil, fmt.Errorf("解析主机 %s 失败: %w", host, err)
+	}
+	if len(ips) == 0 {
+		return nil, fmt.Errorf("解析主机 %s 失败: 无可用地址", host)
 	}
 	var lastErr error
 	for _, item := range ips {
@@ -140,26 +144,34 @@ func (d *safeDialer) DialContext(ctx context.Context, network, address string) (
 	return nil, lastErr
 }
 
+var (
+	safeTransportOnce sync.Once
+	safeTransport     *http.Transport
+)
+
 // NewSafeHTTPClient returns an HTTP client that blocks SSRF targets and
-// re-validates every redirect target.
+// re-validates every redirect target. The transport is shared across calls so
+// short-lived integration dispatches cannot accumulate idle sockets/FDs.
 func NewSafeHTTPClient(timeout time.Duration) *http.Client {
-	transport := &http.Transport{
-		// Never route SSRF-checked requests through an environment proxy:
-		// the dialer's address checks would only see the proxy, not the target.
-		Proxy: nil,
-		DialContext: (&safeDialer{
-			dialer: &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second},
-		}).DialContext,
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          50,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: time.Second,
-		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
-	}
+	safeTransportOnce.Do(func() {
+		safeTransport = &http.Transport{
+			// Never route SSRF-checked requests through an environment proxy:
+			// the dialer's address checks would only see the proxy, not the target.
+			Proxy: nil,
+			DialContext: (&safeDialer{
+				dialer: &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second},
+			}).DialContext,
+			ForceAttemptHTTP2:     true,
+			MaxIdleConns:          50,
+			IdleConnTimeout:       90 * time.Second,
+			TLSHandshakeTimeout:   10 * time.Second,
+			ExpectContinueTimeout: time.Second,
+			TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+		}
+	})
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: transport,
+		Transport: safeTransport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return fmt.Errorf("重定向次数过多")

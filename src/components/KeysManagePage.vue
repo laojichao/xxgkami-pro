@@ -234,7 +234,7 @@
               <h4>导出格式</h4>
               <div class="radio-group">
                 <label class="radio-label">
-                  <input type="radio" v-model="exportFormat" value="xlsx"> Excel (.xlsx)
+                  <input type="radio" v-model="exportFormat" value="xlsx"> Excel (.xls)
                 </label>
                 <label class="radio-label">
                   <input type="radio" v-model="exportFormat" value="csv"> CSV (.csv)
@@ -510,7 +510,6 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import * as XLSX from 'xlsx'
 import { cardApi } from '../services/api.js'
 import { copyToClipboard } from '../utils/clipboard.js'
 
@@ -688,6 +687,9 @@ const keysForExport = computed(() => {
 
 const sanitizeSpreadsheetValue = (value) => {
   const text = value == null ? '' : String(value)
+  // Preserve numbers and the existing '-' placeholder; only escape strings
+  // that could be interpreted as a spreadsheet formula.
+  if (text === '' || text === '-' || /^-?\d+(\.\d+)?$/.test(text)) return text
   return /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
 }
 
@@ -709,21 +711,44 @@ const exportData = async () => {
   exporting.value = true
   try {
     const dataToExport = processExportData(allData)
-    
-    // 创建工作簿
-    const wb = XLSX.utils.book_new()
-    
-    // 转换表头为中文
     const header = selectedColumns.value.map(key => getColumnLabel(key))
-    const body = dataToExport.map(row => selectedColumns.value.map(key => sanitizeSpreadsheetValue(row[key])))
-    
-    const ws = XLSX.utils.aoa_to_sheet([header, ...body])
-    XLSX.utils.book_append_sheet(wb, ws, "卡密数据")
-    
-    // 导出文件
-    const fileName = `卡密导出_${new Date().toISOString().slice(0,10)}.${exportFormat.value}`
-    XLSX.writeFile(wb, fileName)
-    
+    const body = dataToExport.map(row => selectedColumns.value.map(key => row[key] == null ? '' : row[key]))
+
+    // Avoid the unmaintained xlsx package: CSV is enough for most users, and
+    // the XML Spreadsheet 2003 format opens natively in Excel/WPS without a
+    // third-party parser. All cells are emitted as text, so formula-like
+    // values remain inert.
+    const escapeXml = (value) => String(value)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&apos;')
+    const csvCell = (value) => `"${sanitizeSpreadsheetValue(value).replace(/"/g, '""')}"`
+
+    let content
+    let mime
+    let extension
+    if (exportFormat.value === 'csv') {
+      content = '\ufeff' + [header, ...body].map(row => row.map(csvCell).join(',')).join('\r\n')
+      mime = 'text/csv;charset=utf-8'
+      extension = 'csv'
+    } else {
+      const isNumeric = (value) => typeof value === 'number' || (value !== '-' && /^-?\d+(\.\d+)?$/.test(String(value)))
+      const rows = [header, ...body].map(row => `<Row>${row.map(cell => `<Cell><Data ss:Type="${isNumeric(cell) ? 'Number' : 'String'}">${escapeXml(cell)}</Data></Cell>`).join('')}</Row>`).join('')
+      content = `<?xml version="1.0"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="卡密数据"><Table>${rows}</Table></Worksheet></Workbook>`
+      mime = 'application/vnd.ms-excel;charset=utf-8'
+      extension = 'xls'
+    }
+
+    const fileName = `卡密导出_${new Date().toISOString().slice(0,10)}.${extension}`
+    const blob = new Blob([content], { type: mime })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+
     ElMessage.success('导出成功')
     showExportModal.value = false
   } catch (error) {

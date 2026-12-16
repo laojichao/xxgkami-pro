@@ -419,7 +419,7 @@ const loadServerStatus = async () => {
 
     // 更新系统状态
     systemStatus.value = {
-      status: sys.status || 'offline',
+      status: sys.status || (sys.osName || sys.cpuUsage || sys.memoryUsage ? 'online' : 'offline'),
       cpu: sys.cpuUsage || 0,
       memory: sys.memoryUsage || 0,
       disk: sys.diskUsage || 0,

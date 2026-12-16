@@ -162,12 +162,11 @@ type WalletAdjustRequest struct {
 	RequestID   string `json:"requestId"`
 }
 
-// WalletRefundRequest refunds a completed balance order. DisableCards defaults
-// to true when omitted so unused cards cannot be consumed after a refund.
+// WalletRefundRequest refunds a completed balance order. Unused cards are
+// always disabled by the service so they cannot be consumed after a refund.
 type WalletRefundRequest struct {
-	Reason       string `json:"reason"`
-	RequestID    string `json:"requestId"`
-	DisableCards *bool  `json:"disableCards"`
+	Reason    string `json:"reason"`
+	RequestID string `json:"requestId"`
 }
 
 // RechargeRequest creates an Epay top-up for the current user. AmountCents

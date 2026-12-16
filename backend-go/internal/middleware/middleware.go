@@ -1,12 +1,14 @@
 package middleware
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 
 	"xxgkami/backend/internal/i18n"
 	"xxgkami/backend/internal/model"
@@ -33,7 +35,7 @@ func CORS(origins []string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		origin := strings.TrimRight(c.GetHeader("Origin"), "/")
 		if origin != "" {
-			c.Header("Vary", "Origin")
+			c.Writer.Header().Add("Vary", "Origin")
 			if _, ok := allowed[origin]; ok {
 				c.Header("Access-Control-Allow-Origin", origin)
 				c.Header("Access-Control-Allow-Credentials", "true")
@@ -120,9 +122,18 @@ func RequireSuperAdmin(core *service.Core) gin.HandlerFunc {
 			return
 		}
 		id := util.ClaimInt(cm, "id")
-		var admin model.Admin
-		if id <= 0 || core.DB.Select("id", "role").First(&admin, uint(id)).Error != nil || admin.Role != "super_admin" {
+		if id <= 0 {
 			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"code": 403, "message": "无权限执行此操作", "success": false})
+			return
+		}
+		var admin model.Admin
+		err := core.DB.Select("id", "role").First(&admin, uint(id)).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && admin.Role != "super_admin") {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"code": 403, "message": "无权限执行此操作", "success": false})
+			return
+		}
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"code": 500, "message": "权限校验失败，请稍后重试", "success": false})
 			return
 		}
 		c.Next()
@@ -172,7 +183,9 @@ func BodyLimit(maxBytes, uploadMaxBytes int64) gin.HandlerFunc {
 		limit := maxBytes
 		path := strings.ToLower(c.Request.URL.Path)
 		if strings.Contains(path, "/upload") || strings.Contains(path, "/avatar") {
-			limit = uploadMaxBytes
+			if uploadMaxBytes > 0 {
+				limit = uploadMaxBytes
+			}
 		}
 		if limit > 0 {
 			if c.Request.ContentLength > limit {

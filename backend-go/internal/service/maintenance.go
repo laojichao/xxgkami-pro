@@ -157,7 +157,7 @@ func (s *BackupService) portableDump(path string) error {
 					defer os.Remove(cnf)
 					args := []string{"--defaults-extra-file=" + cnf, "--single-transaction", "--skip-lock-tables", "--routines", "--triggers", db}
 					cmd := exec.Command("mysqldump", args...)
-					out, err := os.Create(path)
+					out, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 					if err == nil {
 						cmd.Stdout = out
 						runErr := cmd.Run()
@@ -170,7 +170,7 @@ func (s *BackupService) portableDump(path string) error {
 			}
 		}
 	}
-	f, err := os.Create(path)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}

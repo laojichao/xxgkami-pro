@@ -133,9 +133,12 @@ const getCookieValue = (name) => {
   const prefix = name + '='
   return document.cookie.split(';').map(p => p.trim()).find(p => p.startsWith(prefix))?.slice(prefix.length) || ''
 }
-const looksLikeJwt = (value) => typeof value === 'string' && value.split('.').length === 3 && value.length > 20
 // 处理 OAuth 回调
 const handleOAuthCallback = async () => {
+  const isOAuthCallback = window.location.pathname.includes('/oauth/callback') || window.location.hash.includes('/oauth/callback');
+  // This hook runs on every mount; only callback URLs may consume the state
+  // cookie or skip the normal login restoration path.
+  if (!isOAuthCallback) return false;
   const isBinding = sessionStorage.getItem('binding_mode') === 'true';
   
   // Check both search (query) and hash for params
@@ -152,22 +155,30 @@ const handleOAuthCallback = async () => {
       if (!refreshToken) refreshToken = hashParams.get('refreshToken');
   }
   const oauthState = urlParams.get('state') || hashParams?.get('state') || '';
+  const oauthError = urlParams.get('error') || hashParams?.get('error') || '';
   const expectedState = getCookieValue('oauth_state_client');
+  if (oauthError) {
+      alert('登录失败: ' + oauthError);
+      sessionStorage.removeItem('binding_mode');
+      document.cookie = 'oauth_state_client=; Max-Age=0; path=/';
+      window.history.replaceState({}, document.title, window.location.pathname + '#/');
+      return true;
+  }
   document.cookie = 'oauth_state_client=; Max-Age=0; path=/';
   if (!oauthState || !expectedState || oauthState !== expectedState) {
       console.error('[App] OAuth state validation failed');
-      window.history.replaceState({}, document.title, window.location.pathname);
+      sessionStorage.removeItem('binding_mode');
+      window.history.replaceState({}, document.title, window.location.pathname + '#/');
       return true;
   }
 
-  if (token && refreshToken && looksLikeJwt(token) && looksLikeJwt(refreshToken)) {
+  if (token && refreshToken) {
     console.log('[App] OAuth callback detected');
     
     if (isBinding) {
-        alert('该社交账号已被其他用户绑定！');
+        // A stale flag from an aborted bind flow must not block a normal
+        // OAuth login after a successful callback.
         sessionStorage.removeItem('binding_mode');
-        window.history.replaceState({}, document.title, window.location.pathname);
-        return true; 
     }
 
     try {
@@ -182,7 +193,7 @@ const handleOAuthCallback = async () => {
         localStorage.setItem('userInfo', JSON.stringify(res.data))
         isLoggedIn.value = true
         // Clean URL
-        window.history.replaceState({}, document.title, window.location.pathname);
+        window.history.replaceState({}, document.title, window.location.pathname + '#/user');
         currentPage.value = 'user'
       } else {
           console.error('OAuth login failed:', res);

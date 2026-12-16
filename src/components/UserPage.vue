@@ -943,12 +943,19 @@ export default {
        return socialBindings.value.some(b => b.socialType === type)
     }
 
-    const handleBindSocial = (type) => {
+    const handleBindSocial = async (type) => {
        sessionStorage.setItem('binding_mode', 'true');
-       // Store current path to return to? App.vue usually redirects to home/user.
        const apiUrl = import.meta.env.VITE_API_BASE_URL || '/api';
-       // We use the same login endpoint. Backend will return register token if not bound.
-       window.location.href = `${apiUrl}/oauth/login/${type}`;
+       // A top-level OAuth redirect cannot send Authorization; exchange the
+       // current access token for a short-lived bind token first.
+       try {
+         const res = await userProfileApi.getBindToken();
+         const token = res?.data?.token || '';
+         const userId = userInfo.value?.id || 0;
+         window.location.href = `${apiUrl}/oauth/login/${type}?bind_user_id=${encodeURIComponent(userId)}&bind_token=${encodeURIComponent(token)}`;
+       } catch (e) {
+         ElMessage.error('获取绑定凭证失败，请重试');
+       }
     }
 
     const handleUnbindSocial = async (type) => {
@@ -1556,10 +1563,14 @@ export default {
         purchaseLoading.value = true
         ElMessage.info(paymentMethod.value === 'balance' ? '正在使用余额支付...' : '正在处理支付...')
 
-        if (paymentMethod.value === 'balance' && wallet.balanceCents < Math.round(totalPrice * 100)) {
-          ElMessage.warning('余额不足，请联系管理员充值')
-          purchaseLoading.value = false
-          return
+        if (paymentMethod.value === 'balance') {
+          // Refresh first: the cached snapshot may predate an admin top-up.
+          await fetchWallet()
+          if (wallet.balanceCents < Math.round(totalPrice * 100)) {
+            ElMessage.warning('余额不足，请联系管理员充值')
+            purchaseLoading.value = false
+            return
+          }
         }
 
         const createOrderData = {
@@ -1588,8 +1599,9 @@ export default {
               selectedCountCard.value = null
               countCardQuantity.value = 1
             }
+            const paidBalance = payResult.data?.balance ?? (wallet.balanceCents / 100).toFixed(2)
             ElMessageBox.alert(
-              `订单号：${result.data.order_id}\n支付成功！\n支付金额：¥${result.data.total_price}\n剩余余额：¥${payResult.data.balance}\n\n您可以在“我的卡密”中查看和使用卡密。`,
+              `订单号：${result.data?.order_id || ''}\n支付成功！\n支付金额：¥${result.data?.total_price ?? totalPrice}\n剩余余额：¥${paidBalance}\n\n您可以在“我的卡密”中查看和使用卡密。`,
               '购买成功',
               {
                 confirmButtonText: '查看卡密',

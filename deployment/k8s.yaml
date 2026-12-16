@@ -27,9 +27,12 @@ data:
   CONTEXT_PATH: "/api"
   DB_DRIVER: "mysql"
   GIN_MODE: "release"
-  SEED: "false"
+  # First boot requires SEED_ADMIN_PASSWORD in xxgkami-secrets; after the
+  # administrator exists Seeding becomes a no-op.
+  SEED: "true"
   SITE_URL: "https://kami.example.com"
-  # Adjust to the ingress controller / service CIDR in your cluster.
+  # Restrict this to the ingress controller pod/service CIDR. Do not use a
+  # wide cluster CIDR: any pod able to reach the backend could spoof client IPs.
   TRUSTED_PROXIES: "10.0.0.0/8"
 ---
 apiVersion: apps/v1
@@ -38,6 +41,9 @@ metadata:
   name: xxgkami
   namespace: xxgkami
 spec:
+  # RWO volumes cannot be attached to old and new pods simultaneously.
+  strategy:
+    type: Recreate
   # Keep replicas at 1 while keys/uploads PVCs are ReadWriteOnce. Scale out
   # only after moving both volumes to RWX or a shared secret/object store.
   replicas: 1
@@ -49,17 +55,21 @@ spec:
       labels:
         app: xxgkami
     spec:
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: xxgkami
           image: ghcr.io/xiaoxiaoguai-yyds/xxgkami-go:latest
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
           ports:
@@ -97,6 +107,10 @@ spec:
               mountPath: /app/backups
             - name: logs
               mountPath: /app/logs
+            - name: data
+              mountPath: /app/data
+            - name: tmp
+              mountPath: /tmp
       volumes:
         - name: uploads
           persistentVolumeClaim:
@@ -110,6 +124,22 @@ spec:
         - name: logs
           persistentVolumeClaim:
             claimName: xxgkami-logs
+        - name: data
+          persistentVolumeClaim:
+            claimName: xxgkami-data
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: xxgkami-data
+  namespace: xxgkami
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 10Gi
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -174,10 +204,17 @@ metadata:
   name: xxgkami
   namespace: xxgkami
   annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    nginx.ingress.kubernetes.io/proxy-body-size: "35m"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      more_set_headers "Strict-Transport-Security: max-age=31536000; includeSubDomains";
+      more_set_headers "X-Content-Type-Options: nosniff";
+      more_set_headers "X-Frame-Options: SAMEORIGIN";
+      more_set_headers "Referrer-Policy: strict-origin-when-cross-origin";
 spec:
   ingressClassName: nginx
+  # Prerequisite: create the xxgkami-tls Secret (e.g. via cert-manager or
+  # kubectl create secret tls) before applying this Ingress.
   tls:
     - hosts:
         - kami.example.com

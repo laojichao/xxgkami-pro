@@ -70,8 +70,16 @@ func Init(cfg *config.Config) (*gorm.DB, error) {
 // The application may still face short write contention in development, so
 // wallet transactions also retry SQLITE_BUSY a few times in the service layer.
 func withSQLitePragmas(dsn string) string {
-	if strings.Contains(dsn, "_pragma=busy_timeout") {
+	if strings.Contains(dsn, "_pragma=busy_timeout") && strings.Contains(dsn, "_pragma=journal_mode") {
 		return dsn
+	}
+	if strings.Contains(dsn, "_pragma=journal_mode") {
+		// Keep the operator-selected journal mode; only fill in busy_timeout.
+		sep := "?"
+		if strings.Contains(dsn, "?") {
+			sep = "&"
+		}
+		return dsn + sep + "_pragma=busy_timeout(5000)"
 	}
 	sep := "?"
 	if strings.Contains(dsn, "?") {
@@ -100,13 +108,13 @@ func ensureMySQLDatabase(dsn string) error {
 	defer conn.Close()
 	// MariaDB/MySQL 5.6/5.7 do not know utf8mb4_0900_ai_ci, so pick the
 	// collation from the server version instead of failing fresh installs.
-	collation := "utf8mb4_0900_ai_ci"
+	collation := "utf8mb4_general_ci"
 	var version string
 	if err := conn.QueryRow("SELECT VERSION()").Scan(&version); err == nil {
 		major := 0
 		fmt.Sscanf(version, "%d", &major)
-		if strings.Contains(strings.ToLower(version), "mariadb") || (major > 0 && major < 8) {
-			collation = "utf8mb4_general_ci"
+		if !strings.Contains(strings.ToLower(version), "mariadb") && major >= 8 {
+			collation = "utf8mb4_0900_ai_ci"
 		}
 	}
 	_, err = conn.Exec("CREATE DATABASE IF NOT EXISTS `" + strings.ReplaceAll(dbName, "`", "``") + "` CHARACTER SET utf8mb4 COLLATE " + collation)
@@ -182,7 +190,7 @@ func seed(db *gorm.DB, opts SeedOptions) error {
 		"systemName":       "XXG卡密系统", "systemDescription": "专业的卡密管理系统",
 		"defaultLanguage": "zh-CN", "timezone": "Asia/Shanghai", "autoBackup": "true",
 		"backupFrequency": "daily", "backupRetention": "8", "dataCompression": "true",
-		"payment_enabled": "false", "epay_api_url": "https://www.ezfpy.cn/", "epay_pid": "F2338",
+		"payment_enabled": "false", "epay_api_url": "", "epay_pid": "",
 		"epay_key": "", "epay_notify_url": "", "epay_return_url": "", "site_url": "http://localhost:5173",
 		"balance_enabled": "false", "balance_pay_enabled": "false", "balance_recharge_enabled": "false",
 		"balance_admin_adjust_limit_cents": "10000000", "balance_max_cents": "0",
@@ -229,8 +237,9 @@ func seed(db *gorm.DB, opts SeedOptions) error {
 	db.Model(&model.Admin{}).Count(&adminCount)
 	if adminCount == 0 {
 		if strings.TrimSpace(opts.AdminPassword) == "" {
-			log.Println("[seed] warning: no administrator created; set SEED_ADMIN_PASSWORD or run cmd/install -admin <name> -password <password>")
-		} else {
+			return fmt.Errorf("no administrator exists and SEED_ADMIN_PASSWORD is empty")
+		}
+		{
 			username := strings.TrimSpace(opts.AdminUsername)
 			if username == "" {
 				username = "admin"

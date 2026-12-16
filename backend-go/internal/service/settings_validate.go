@@ -68,6 +68,14 @@ func ValidateSettings(values map[string]string) error {
 		if !ok {
 			return NewAppError(400, "不支持的设置项: "+key)
 		}
+		if rule.kind == "bool" {
+			switch value {
+			case "1":
+				values[key], value = "true", "true"
+			case "0":
+				values[key], value = "false", "false"
+			}
+		}
 		if len(value) > rule.maxLen && rule.maxLen > 0 {
 			return NewAppError(400, "设置项内容过长: "+key)
 		}

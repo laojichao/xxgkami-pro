@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -79,6 +80,17 @@ func (s *WeChatService) accessToken() (string, error) {
 }
 
 func (s *WeChatService) JSSDKConfig(pageURL string) (map[string]any, error) {
+	if strings.TrimSpace(pageURL) == "" {
+		return nil, NewAppError(400, "页面地址不能为空")
+	}
+	siteURL := (&SettingsService{Core: s.Core}).Get("site_url", "")
+	if siteURL != "" {
+		site, siteErr := url.Parse(siteURL)
+		page, pageErr := url.Parse(pageURL)
+		if siteErr != nil || pageErr != nil || site.Host == "" || page.Host != site.Host {
+			return nil, NewAppError(400, "页面地址不在允许的站点域名内")
+		}
+	}
 	token, err := s.accessToken()
 	if err != nil {
 		return nil, err
@@ -185,8 +197,8 @@ func (s *WeChatService) Bind(userID uint, code string) error {
 	if settings.Get("wechat_appid", "") == "" {
 		return NewAppError(400, "微信登录未配置")
 	}
-	resp, err := http.Get(fmt.Sprintf("https://api.weixin.qq.com/sns/jscode2session?appid=%s&secret=%s&js_code=%s&grant_type=authorization_code",
-		settings.Get("wechat_appid", ""), settings.Get("wechat_secret", ""), url.QueryEscape(code)))
+	resp, err := wechatHTTP.Get(fmt.Sprintf("https://api.weixin.qq.com/sns/jscode2session?appid=%s&secret=%s&js_code=%s&grant_type=authorization_code",
+		url.QueryEscape(settings.Get("wechat_appid", "")), url.QueryEscape(settings.Get("wechat_secret", "")), url.QueryEscape(code)))
 	if err != nil {
 		return err
 	}

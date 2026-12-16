@@ -103,7 +103,7 @@ func (h *Handler) CustomUse(c *gin.Context) {
 			}
 		}
 	}
-	apiKeySecret := firstNonEmpty(c.Param("apiKey"), c.GetHeader("X-API-KEY"))
+	apiKeySecret := firstNonEmpty(c.Param("apiKey"), c.GetHeader("X-API-KEY"), c.Query("api_key"))
 	apiKey, err := service.NewApiKeyService(h.Core).FindBySecret(apiKeySecret)
 	if err != nil {
 		c.JSON(200, gin.H{"success": false, "message": "Invalid API Key"})

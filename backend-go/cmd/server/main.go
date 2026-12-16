@@ -38,6 +38,15 @@ func main() {
 	if err != nil {
 		log.Fatalf("database init failed: %v", err)
 	}
+	// Orders claimed as processing by a callback that died before finishing
+	// cannot be retried by that callback forever. Requeue only very old claims;
+	// live callbacks finish well within this window.
+	if err := db.Model(&model.Order{}).
+		Where("status = ? AND update_time < ?", "processing", time.Now().Add(-15*time.Minute)).
+		Updates(map[string]any{"status": "pending", "trade_no": nil}).Error; err != nil {
+		log.Printf("warning: could not requeue stale processing orders: %v", err)
+	}
+
 	keys, err := util.LoadOrCreateKeyManager(cfg.KeyDir)
 	if err != nil {
 		log.Fatalf("load keys failed: %v", err)
@@ -45,18 +54,25 @@ func main() {
 	// The admin UI persists jwt_access_ttl_min / jwt_refresh_ttl_min in the
 	// settings table. Honor them when they hold a positive number; the env
 	// vars remain the fallback (and the source for a fresh install).
-	applyTTLSetting := func(name string, fallback int) int {
+	applyTTLSetting := func(name string, fallback, minValue, maxValue int) int {
 		var row model.Setting
 		if err := db.Where("name = ?", name).First(&row).Error; err != nil {
-			return fallback
+			row.Value = ""
 		}
-		if n, err := strconv.Atoi(strings.TrimSpace(row.Value)); err == nil && n > 0 {
+		if n, err := strconv.Atoi(strings.TrimSpace(row.Value)); err == nil && n >= minValue && n <= maxValue {
 			return n
+		}
+		if fallback < minValue || fallback > maxValue {
+			log.Printf("[config] %s=%d is outside %d..%d; clamped", name, fallback, minValue, maxValue)
+			if fallback < minValue {
+				return minValue
+			}
+			return maxValue
 		}
 		return fallback
 	}
-	accessTTL := applyTTLSetting("jwt_access_ttl_min", cfg.AccessTTLMin)
-	refreshTTL := applyTTLSetting("jwt_refresh_ttl_min", cfg.RefreshTTLMin)
+	accessTTL := applyTTLSetting("jwt_access_ttl_min", cfg.AccessTTLMin, 1, 1440)
+	refreshTTL := applyTTLSetting("jwt_refresh_ttl_min", cfg.RefreshTTLMin, 60, 525600)
 	jwt := util.NewJWTManager(cfg.JWTSecret, cfg.JWTIssuer, time.Duration(accessTTL)*time.Minute, time.Duration(refreshTTL)*time.Minute)
 	translator := i18n.New()
 	core := service.NewCore(db, cfg, jwt, keys, translator)

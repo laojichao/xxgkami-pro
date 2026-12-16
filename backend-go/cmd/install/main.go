@@ -22,16 +22,21 @@ import (
 	"xxgkami/backend/internal/util"
 )
 
+const legacyDefaultAdminPassword = "admin123"
+
 func main() {
 	driver := flag.String("driver", envOr("DB_DRIVER", "mysql"), "database driver: mysql or sqlite")
 	dsn := flag.String("dsn", envOr("DB_DSN", ""), "database DSN (required for mysql; defaults to data/kami.db for sqlite)")
 	adminUser := flag.String("admin", "admin", "administrator username")
-	adminPass := flag.String("password", envOr("ADMIN_PASSWORD", ""), "administrator password (generated when empty; prefer ADMIN_PASSWORD env)")
+	adminPass := flag.String("password", "", "administrator password (generated when empty; ADMIN_PASSWORD env is also supported)")
 	adminEmail := flag.String("email", "admin@example.com", "administrator email")
 	envFile := flag.String("env", ".env", "path of the .env file to write")
 	flag.Parse()
 
 	password := *adminPass
+	if password == "" {
+		password = envOr("ADMIN_PASSWORD", "")
+	}
 	generated := false
 	if password == "" {
 		password = util.RandomAlnum(16)
@@ -48,6 +53,18 @@ func main() {
 	db, err := store.Init(cfg)
 	if err != nil {
 		log.Fatalf("database connection failed: %v", err)
+	}
+
+	// Databases created by older releases may still contain the well-known
+	// "admin" account with its public default password. Remove only that exact
+	// legacy credential when the operator installs under a different name.
+	if *adminUser != "admin" {
+		var legacy model.Admin
+		if err := db.Where("username = ?", "admin").First(&legacy).Error; err == nil && util.VerifyPassword(legacyDefaultAdminPassword, legacy.Password) {
+			if err := db.Where("username = ?", "admin").Delete(&model.Admin{}).Error; err != nil {
+				log.Printf("warning: could not remove legacy default admin: %v", err)
+			}
+		}
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -89,8 +106,20 @@ func main() {
 	fmt.Printf(" administrator : %s\n", *adminUser)
 	if generated {
 		pwFile := *envFile + ".admin-password"
-		if err := os.WriteFile(pwFile, []byte(password+"\n"), 0o600); err != nil {
-			log.Printf("warning: could not write generated password file %s: %v", pwFile, err)
+		f, err := os.OpenFile(pwFile, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err == nil {
+			err = f.Chmod(0o600)
+		}
+		if err == nil {
+			_, err = f.WriteString(password + "\n")
+		}
+		if f != nil {
+			_ = f.Close()
+		}
+		if err != nil {
+			// Never leave the operator locked out: print the one-time password to stderr.
+			fmt.Fprintf(os.Stderr, "ERROR: could not write generated password file %s: %v\n", pwFile, err)
+			fmt.Fprintf(os.Stderr, "GENERATED ADMIN PASSWORD: %s\n", password)
 		} else {
 			fmt.Printf(" password      : written to %s (mode 0600)\n", pwFile)
 		}

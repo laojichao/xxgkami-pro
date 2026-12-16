@@ -311,7 +311,7 @@ func (a *AuthService) SendEmailCode(email, codeType string) (map[string]any, err
 	// Keep valid historical rows so the hourly rate limit above cannot be
 	// bypassed by deleting the previous code on every send. Expired rows are
 	// pruned; verifyCode always reads the newest row for the e-mail/scene.
-	a.Core.DB.Where("email = ? AND type = ? AND expire_time < ?", email, codeType, time.Now()).
+	a.Core.DB.Where("email = ? AND type = ? AND create_time < ?", email, codeType, time.Now().Add(-1*time.Hour)).
 		Delete(&model.VerificationCode{})
 	vc := model.VerificationCode{
 		Email: email, Code: a.hashVerificationCode(email, codeType, code), Type: codeType,
@@ -456,7 +456,10 @@ func (a *AuthService) RegisterBind(req model.RegisterBindRequest, ip string) (ma
 	}
 	now := time.Now()
 	emailVerified := 0
-	if req.Email != "" && req.EmailCode != "" {
+	if req.Email != "" {
+		if strings.TrimSpace(req.EmailCode) == "" {
+			return nil, NewAppError(400, "请先完成邮箱验证")
+		}
 		if err := a.verifyCode(req.Email, req.EmailCode, "register"); err != nil {
 			return nil, err
 		}

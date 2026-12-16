@@ -203,6 +203,13 @@ func (s *WalletService) AdjustBalance(p AdjustWalletParams) (*model.UserWallet, 
 		if existing.UserID != p.TargetUserID {
 			return nil, nil, NewAppError(409, "请求标识已被使用")
 		}
+		expectedAmount := p.AmountCents
+		if p.Direction == "debit" {
+			expectedAmount = -p.AmountCents
+		}
+		if existing.Type != WalletTxAdminAdjust || existing.AmountCents != expectedAmount {
+			return nil, nil, NewAppError(409, "该请求标识已用于不同的调整内容")
+		}
 		wallet, wErr := s.GetWallet(existing.UserID)
 		if wErr != nil {
 			return nil, nil, wErr
@@ -418,9 +425,20 @@ func (s *WalletService) RefundBalanceOrder(p RefundOrderParams) (*model.Order, *
 			}
 			// A refund must always invalidate unused cards from the order;
 			// otherwise the buyer could keep the cards after getting the money back.
+			var orderCards []model.Card
+			if err := tx.Where("order_no = ? AND status = 0", order.OrderNo).Find(&orderCards).Error; err != nil {
+				return err
+			}
 			if err := tx.Model(&model.Card{}).Where("order_no = ? AND status = 0", order.OrderNo).
 				Update("status", 2).Error; err != nil {
 				return err
+			}
+			for _, card := range orderCards {
+				if card.EncryptionType == "advanced" {
+					if err := tx.Model(&model.CardStatus{}).Where("card_hash = ?", card.EncryptedKey).Update("is_valid", 0).Error; err != nil {
+						return err
+					}
+				}
 			}
 			res = tx.Model(&model.Order{}).Where("order_no = ? AND status = ?", order.OrderNo, "completed").
 				Updates(map[string]any{"status": "refunded", "update_time": now})
@@ -432,8 +450,8 @@ func (s *WalletService) RefundBalanceOrder(p RefundOrderParams) (*model.Order, *
 			}
 			order.Status = "refunded"
 			order.UpdateTime = &now
-			content := fmt.Sprintf("wallet.refund orderNo=%s amountCents=%d disableCards=%t reason=%s requestId=%s",
-				order.OrderNo, amountCents, p.DisableCards, p.Reason, p.RequestID)
+			content := fmt.Sprintf("wallet.refund orderNo=%s amountCents=%d disableCards=true reason=%s requestId=%s",
+				order.OrderNo, amountCents, p.Reason, p.RequestID)
 			op := model.OperationLog{
 				AdminID: p.OperatorID, AdminUsername: p.OperatorName, OperationType: "wallet.refund",
 				OperationContent: content, IPAddress: p.IPAddress, CreateTime: now,

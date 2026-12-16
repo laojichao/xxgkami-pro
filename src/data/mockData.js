@@ -469,82 +469,14 @@ export const mockCards = [
   }
 ]
 
-// 为卡密管理页面格式化的数据
-export const mockKeysData = [
-  {
-    id: 1,
-    keyCode: 'XXGK-BASIC-2025-001',
-    type: 'basic',
-    status: 'unused',
-    createdAt: Date.now() - 86400000 * 2, // 2天前
-    usedAt: null
-  },
-  {
-    id: 2,
-    keyCode: 'XXGK-PREMIUM-2025-002',
-    type: 'premium',
-    status: 'used',
-    createdAt: Date.now() - 86400000 * 5, // 5天前
-    usedAt: Date.now() - 86400000 * 1 // 1天前
-  },
-  {
-    id: 3,
-    keyCode: 'XXGK-ENTERPRISE-2025-003',
-    type: 'enterprise',
-    status: 'unused',
-    createdAt: Date.now() - 86400000 * 1, // 1天前
-    usedAt: null
-  },
-  {
-    id: 4,
-    keyCode: 'XXGK-BASIC-2025-004',
-    type: 'basic',
-    status: 'expired',
-    createdAt: Date.now() - 86400000 * 40, // 40天前
-    usedAt: null
-  },
-  {
-    id: 5,
-    keyCode: 'XXGK-PREMIUM-2025-005',
-    type: 'premium',
-    status: 'used',
-    createdAt: Date.now() - 86400000 * 10, // 10天前
-    usedAt: Date.now() - 86400000 * 3 // 3天前
-  },
-  {
-    id: 6,
-    keyCode: 'XXGK-BASIC-2025-006',
-    type: 'basic',
-    status: 'unused',
-    createdAt: Date.now() - 86400000 * 0.5, // 12小时前
-    usedAt: null
-  },
-  {
-    id: 7,
-    keyCode: 'XXGK-ENTERPRISE-2025-007',
-    type: 'enterprise',
-    status: 'unused',
-    createdAt: Date.now() - 86400000 * 3, // 3天前
-    usedAt: null
-  },
-  {
-    id: 8,
-    keyCode: 'XXGK-PREMIUM-2025-008',
-    type: 'premium',
-    status: 'expired',
-    createdAt: Date.now() - 86400000 * 50, // 50天前
-    usedAt: null
-  }
-]
-
 // 卡密管理相关的API函数
 export const mockGetKeys = () => {
   return new Promise((resolve) => {
     setTimeout(() => {
       resolve({
         success: true,
-        data: mockKeysData,
-        total: mockKeysData.length
+        data: mockCards,
+        total: mockCards.length
       })
     }, 300)
   })
@@ -557,14 +489,18 @@ export const mockCreateKeys = (keyData) => {
       for (let i = 0; i < keyData.count; i++) {
         const newKey = {
           id: Date.now() + i,
-          keyCode: `XXGK-${keyData.type.toUpperCase()}-2025-${String(Date.now() + i).slice(-6)}`,
-          type: keyData.type,
-          status: 'unused',
-          createdAt: Date.now(),
-          usedAt: null
+          card_key: `MOCK-${keyData.type.toUpperCase()}-${String(Date.now() + i).slice(-6)}`,
+          encrypted_key: 'MOCK_ENCRYPTED_KEY_DO_NOT_USE',
+          card_type: keyData.type,
+          status: 0,
+          total_count: keyData.count || 0,
+          remaining_count: keyData.count || 0,
+          create_time: new Date().toISOString(),
+          use_time: null,
+          expire_time: null
         }
         newKeys.push(newKey)
-        mockKeysData.push(newKey)
+        mockCards.push(newKey)
       }
       resolve({
         success: true,
@@ -578,9 +514,9 @@ export const mockCreateKeys = (keyData) => {
 export const mockDeleteKey = (keyId) => {
   return new Promise((resolve) => {
     setTimeout(() => {
-      const index = mockKeysData.findIndex(key => key.id === keyId)
+      const index = mockCards.findIndex(key => key.id === keyId)
       if (index !== -1) {
-        mockKeysData.splice(index, 1)
+        mockCards.splice(index, 1)
         resolve({
           success: true,
           message: '卡密删除成功'

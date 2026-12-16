@@ -209,13 +209,9 @@ func (h *Handler) AdminRefundOrder(c *gin.Context) {
 		Fail(c, 400, "请求参数错误")
 		return
 	}
-	disableCards := true
-	if req.DisableCards != nil {
-		disableCards = *req.DisableCards
-	}
 	operatorID, operatorName := h.adminIdentity(c)
 	order, wallet, ledger, err := service.NewWalletService(h.Core).RefundBalanceOrder(service.RefundOrderParams{
-		OrderNo: orderNo, Reason: req.Reason, RequestID: req.RequestID, DisableCards: disableCards,
+		OrderNo: orderNo, Reason: req.Reason, RequestID: req.RequestID, DisableCards: true,
 		OperatorID: operatorID, OperatorName: operatorName, IPAddress: c.ClientIP(),
 	})
 	if err != nil {

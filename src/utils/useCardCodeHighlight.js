@@ -32,7 +32,7 @@ hljs.registerLanguage('swift', swift)
 /** 与 apiUseCardCodeExamples.js 中各条目的 id 对应 */
 const EXAMPLE_ID_TO_LANG = {
   curl: 'bash',
-  'curl-post-form': 'bash',
+  'curl-post-json': 'bash',
   wget: 'bash',
   httpie: 'bash',
   powershell: 'powershell',

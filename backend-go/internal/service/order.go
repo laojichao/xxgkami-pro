@@ -87,6 +87,9 @@ func (s *OrderService) CreateOrderAs(req model.CreateOrderRequest, isAdmin bool)
 		}
 	}
 	isBalance := req.PaymentMethod == "balance"
+	if isBalance && req.UserID == 0 {
+		return nil, NewAppError(401, "请先登录后再使用余额支付")
+	}
 	if isBalance && !balanceEnabled {
 		return nil, NewAppError(400, "余额支付未开启")
 	}
@@ -233,6 +236,21 @@ func fallbackPrice(cardType, spec string) float64 {
 	return 0
 }
 
+// orderCardSnapshot returns the card spec captured on the order. Orders
+// created before the duration/total_count snapshot columns were introduced
+// have zero values; parse their legacy card_spec text so they remain
+// fulfilable after an upgrade.
+func orderCardSnapshot(order *model.Order) (int, int) {
+	duration, totalCount := order.Duration, order.TotalCount
+	if duration <= 0 {
+		duration = parseSpecValue(order.CardSpec)
+	}
+	if totalCount <= 0 {
+		totalCount = parseSpecValue(order.CardSpec)
+	}
+	return duration, totalCount
+}
+
 func parseSpecValue(spec string) int {
 	digits := ""
 	for _, r := range spec {
@@ -377,9 +395,10 @@ func (s *OrderService) PayOrderWithBalance(userID uint, orderNo string) (*model.
 			if err := tx.Create(&ledger).Error; err != nil {
 				return err
 			}
+			duration, totalCount := orderCardSnapshot(&order)
 			cardReq := model.CreateCardsRequest{
-				Count: order.Quantity, CardType: order.CardType, Duration: order.Duration,
-				TotalCount: order.TotalCount, VerifyMethod: "web", EncryptionType: "advanced",
+				Count: order.Quantity, CardType: order.CardType, Duration: duration,
+				TotalCount: totalCount, VerifyMethod: "web", EncryptionType: "advanced",
 				AllowReverify: 1, OrderNo: order.OrderNo,
 			}
 			cards, err = NewCardService(s.Core).CreateCardsInTx(tx, cardReq, "user", order.UserID, order.Username)
@@ -426,9 +445,10 @@ func (s *OrderService) PayOrderWithBalance(userID uint, orderNo string) (*model.
 		}
 		return nil, nil, err
 	}
+	duration, totalCount := orderCardSnapshot(&order)
 	cardReq := model.CreateCardsRequest{
-		Count: order.Quantity, CardType: order.CardType, Duration: order.Duration,
-		TotalCount: order.TotalCount, VerifyMethod: "web", EncryptionType: "advanced",
+		Count: order.Quantity, CardType: order.CardType, Duration: duration,
+		TotalCount: totalCount, VerifyMethod: "web", EncryptionType: "advanced",
 		AllowReverify: 1, OrderNo: order.OrderNo,
 	}
 	NewCardService(s.Core).notifyCardsCreated(cards, cardReq, order.Username)
@@ -505,8 +525,9 @@ func (s *OrderService) CompleteOrderWithTradeNo(orderNo, tradeNo string) (bool, 
 
 	var cards []model.Card
 	var cardKeys string
+	duration, totalCount := orderCardSnapshot(&order)
 	cardReq := model.CreateCardsRequest{
-		Count: order.Quantity, CardType: order.CardType, Duration: order.Duration, TotalCount: order.TotalCount,
+		Count: order.Quantity, CardType: order.CardType, Duration: duration, TotalCount: totalCount,
 		VerifyMethod: "web", EncryptionType: "advanced", AllowReverify: 1, OrderNo: order.OrderNo,
 	}
 	err := s.Core.DB.Transaction(func(tx *gorm.DB) error {

@@ -666,7 +666,8 @@ export const orderApi = {
    * @param {number} userId 
    */
   async getOrders(userId) {
-    return await apiRequest(`/orders?userId=${userId}`);
+    const query = userId ? `?userId=${encodeURIComponent(userId)}` : ''
+    return await apiRequest(`/orders${query}`);
   },
 
   /**

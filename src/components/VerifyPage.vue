@@ -43,12 +43,17 @@ import { cardApi } from '../services/api.js'
 defineEmits(['back-home'])
 const getDeviceId = () => {
   const key = 'xxgkami_device_id'
-  let id = localStorage.getItem(key)
-  if (!id) {
-    id = (crypto.randomUUID ? crypto.randomUUID() : `web-${Date.now()}-${Math.random().toString(36).slice(2)}`)
-    localStorage.setItem(key, id)
+  try {
+    let id = localStorage.getItem(key)
+    if (!id) {
+      id = (window.crypto?.randomUUID?.() || `web-${Date.now()}-${Math.random().toString(36).slice(2)}`)
+      localStorage.setItem(key, id)
+    }
+    return id
+  } catch {
+    // Private-mode/quota failures must not block card verification.
+    return `web-${Date.now()}-${Math.random().toString(36).slice(2)}`
   }
-  return id
 }
 const form = reactive({ cardKey: '', deviceId: '', machineCode: '' })
 const loading = ref(false)
